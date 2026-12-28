@@ -19,6 +19,8 @@ GNU General Public License for more details.
 #include "pencil2d.h"
 #include "pencilerror.h"
 #include "platformhandler.h"
+#include "pencildef.h"
+#include <QSettings>
 
 /**
  * This is the entrypoint of the program. It performs basic initialization, then
@@ -29,6 +31,13 @@ int main(int argc, char* argv[])
     Q_INIT_RESOURCE(core_lib);
     PlatformHandler::initialise();
     initCategoryLogging();
+
+    // The scale factor has to be set before the application object exists
+    const int uiScale = QSettings(PENCIL2D, PENCIL2D).value("UiScale", 100).toInt();
+    if (uiScale >= 75 && uiScale <= 200 && uiScale != 100 && !qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
+    {
+        qputenv("QT_SCALE_FACTOR", QByteArray::number(uiScale / 100.0));
+    }
 
     Pencil2D app(argc, argv);
 

@@ -49,6 +49,11 @@ ToolBoxWidget::~ToolBoxWidget()
 
 void ToolBoxWidget::initUI()
 {
+    // Always-raised buttons, like the MS Paint toolbox
+    for (QToolButton* button : findChildren<QToolButton*>())
+    {
+        button->setAutoRaise(false);
+    }
 
 #ifdef __APPLE__
     // Only Mac needs this. ToolButton is naturally borderless on Win/Linux.

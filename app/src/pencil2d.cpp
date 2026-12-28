@@ -29,6 +29,10 @@ GNU General Public License for more details.
 #include <QStandardPaths>
 #include <QDir>
 #include <QMessageBox>
+#include <QFont>
+#include <QPalette>
+#include <QStyle>
+#include <QStyleFactory>
 
 #include "commandlineexporter.h"
 #include "commandlineparser.h"
@@ -61,6 +65,7 @@ Pencil2D::Pencil2D(int& argc, char** argv) :
     setDesktopFileName("org.pencil2d.Pencil2D");
 #endif
     installTranslators();
+    applyWin95Theme();
 }
 
 Pencil2D::~Pencil2D()
@@ -132,6 +137,36 @@ bool Pencil2D::event(QEvent* event)
         return true;
     }
     return QApplication::event(event);
+}
+
+void Pencil2D::applyWin95Theme()
+{
+    // Qt's built-in "Windows" style draws the classic bevelled controls
+    setStyle(QStyleFactory::create("Windows"));
+
+    // Dark, flat greys in the spirit of Flash and Krita, with Win95 bevels
+    const QColor face(50, 50, 50), base(34, 34, 34), text(220, 224, 224);
+    const QColor light(98, 98, 98), mid(34, 34, 34), dark(20, 20, 20);
+    const QColor accent(61, 127, 180), disabled(130, 130, 130);
+    QPalette pal(text, face, light, dark, mid, text, Qt::white, base, face);
+    pal.setColor(QPalette::Highlight, accent);
+    pal.setColor(QPalette::HighlightedText, Qt::white);
+    pal.setColor(QPalette::Midlight, QColor(66, 66, 66));
+    pal.setColor(QPalette::Shadow, QColor(8, 8, 8));
+    pal.setColor(QPalette::AlternateBase, QColor(42, 42, 42));
+    pal.setColor(QPalette::ToolTipBase, base);
+    pal.setColor(QPalette::ToolTipText, text);
+    pal.setColor(QPalette::Link, accent.lighter(140));
+    for (auto role : { QPalette::Text, QPalette::WindowText, QPalette::ButtonText })
+    {
+        pal.setColor(QPalette::Disabled, role, disabled);
+    }
+    pal.setColor(QPalette::Disabled, QPalette::Light, dark);
+    setPalette(pal);
+
+#ifdef Q_OS_WIN
+    setFont(QFont("Microsoft Sans Serif", 8));
+#endif
 }
 
 void Pencil2D::installTranslators()

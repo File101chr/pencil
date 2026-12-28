@@ -56,10 +56,8 @@ QWidget* TitleBarWidget::createCustomTitleBarWidget(QWidget* parent)
 
     mCloseButton = new QToolButton(parent);
 
-    mCloseButton->setStyleSheet(flatButtonStylesheet());
-
-    QSize iconSize = QSize(14,14);
-    QSize padding = QSize(2,2);
+    QSize iconSize = QSize(12,12);
+    QSize padding = QSize(4,2);
 
     IconResource closeButtonRes;
     closeButtonRes.lightMode = QIcon("://icons/themes/playful/window/window-close-button-normal.svg");
@@ -74,9 +72,6 @@ QWidget* TitleBarWidget::createCustomTitleBarWidget(QWidget* parent)
     mCloseButton->setIcon(closeIcon);
     mCloseButton->setIconSize(iconSize);
     mCloseButton->setFixedSize(iconSize + padding);
-    mCloseButton->installEventFilter(new ButtonAppearanceWatcher(closeButtonRes,
-                                                                 closeHoverButtonRes,
-                                                            this));
 
     connect(mCloseButton, &QToolButton::clicked, this, &TitleBarWidget::closeButtonPressed);
 
@@ -92,16 +87,20 @@ QWidget* TitleBarWidget::createCustomTitleBarWidget(QWidget* parent)
 
     QIcon dockIcon = dockButtonRes.iconForMode(isDarkmode);
     mDockButton->setIcon(dockIcon);
-    mDockButton->setStyleSheet(flatButtonStylesheet());
 
     mDockButton->setIconSize(iconSize);
     mDockButton->setFixedSize(iconSize + padding);
-    mDockButton->installEventFilter(new ButtonAppearanceWatcher(dockButtonRes, dockHoverButtonRes, this));
 
     connect(mDockButton, &QToolButton::clicked, this, &TitleBarWidget::undockButtonPressed);
 
     mTitleLabel = new QLabel(parent);
     mTitleLabel->setAlignment(Qt::AlignVCenter);
+    mTitleLabel->setStyleSheet("color: white; font-weight: bold;");
+
+    // Flat Windows 95 style title bar
+    containerWidget->setAttribute(Qt::WA_StyledBackground);
+    containerWidget->setObjectName("win95TitleBar");
+    containerWidget->setStyleSheet("#win95TitleBar { background: #2d5f8a; }");
 
 #ifdef __APPLE__
     containerLayout->addWidget(mCloseButton);

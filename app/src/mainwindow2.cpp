@@ -23,6 +23,7 @@ GNU General Public License for more details.
 #include <QActionGroup>
 #include <QDir>
 #include <QList>
+#include <QSettings>
 #include <QMenu>
 #include <QFile>
 #include <QMessageBox>
@@ -113,6 +114,23 @@ MainWindow2::MainWindow2(QWidget* parent) :
     ui(new Ui::MainWindow2)
 {
     ui->setupUi(this);
+
+    // View > Interface Scale
+    QMenu* scaleMenu = ui->menuView->addMenu(tr("Interface Scale"));
+    QActionGroup* scaleGroup = new QActionGroup(this);
+    const int currentScale = QSettings(PENCIL2D, PENCIL2D).value("UiScale", 100).toInt();
+    for (int percent : { 75, 90, 100, 125, 150, 175, 200 })
+    {
+        QAction* action = scaleMenu->addAction(QString("%1%").arg(percent));
+        action->setCheckable(true);
+        action->setChecked(percent == currentScale);
+        scaleGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, percent] {
+            QSettings(PENCIL2D, PENCIL2D).setValue("UiScale", percent);
+            QMessageBox::information(this, tr("Interface Scale"),
+                                     tr("Restart Pencil2D to apply the new scale."));
+        });
+    }
 
     // Initialize order
     // 1. editor 2. object 3. scribble area 4. other widgets

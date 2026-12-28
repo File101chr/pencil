@@ -86,6 +86,7 @@ private:
      * Sets up translators for the application locale configured by the user or the system locale.
      */
     void installTranslators();
+    void applyWin95Theme();
     /**
      * Readies the graphical UI for entering the main loop.
      *

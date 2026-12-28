@@ -420,17 +420,6 @@ void TimeLineCells::paintTrack(QPainter& painter, const Layer* layer,
     {
         paintSelection(painter, x, y, width, height);
     }
-    else
-    {
-        painter.save();
-        QLinearGradient linearGrad(QPointF(0, y), QPointF(0, y + height));
-        linearGrad.setColorAt(0, QColor(255,255,255,150));
-        linearGrad.setColorAt(1, QColor(0,0,0,0));
-        painter.setCompositionMode(QPainter::CompositionMode_Overlay);
-        painter.setBrush(linearGrad);
-        painter.drawRect(x, y - 1, width, height);
-        painter.restore();
-    }
 
     paintFrames(painter, col, layer, y, height, selected, frameSize);
 
@@ -623,12 +612,8 @@ void TimeLineCells::paintLabel(QPainter& painter, const Layer* layer,
 
 void TimeLineCells::paintSelection(QPainter& painter, int x, int y, int width, int height) const
 {
-    QLinearGradient linearGrad(QPointF(0, y), QPointF(0, y + height));
-    linearGrad.setColorAt(0, QColor(0, 0, 0, 255));
-    linearGrad.setColorAt(1, QColor(255, 255, 255, 0));
     painter.save();
-    painter.setCompositionMode(QPainter::CompositionMode_Overlay);
-    painter.setBrush(linearGrad);
+    painter.setBrush(QColor(0, 0, 0, 90));
     painter.setPen(Qt::NoPen);
     painter.drawRect(x, y, width, height - 1);
     painter.restore();
