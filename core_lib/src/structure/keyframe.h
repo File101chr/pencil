@@ -41,6 +41,12 @@ public:
     int length() const { return mLength; }
     void setLength(int len) { mLength = len; }
 
+    // Animator's frame tag: 0 none, 1 key, 2 breakdown, 3 in-between
+    int tag() const { return mTag; }
+    void setTag(int tag) { mTag = tag; }
+    QString note() const { return mNote; }
+    void setNote(const QString& note) { mNote = note; }
+
     void modification() { mIsModified = true; }
     void setModified(bool b) { mIsModified = b; }
     bool isModified() const { return mIsModified; }
@@ -68,6 +74,8 @@ public:
 private:
     int mFrame = -1;
     int mLength = 1;
+    int mTag = 0;
+    QString mNote;
     bool mIsModified = true;
     QString mAttachedFileName;
 

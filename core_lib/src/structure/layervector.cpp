@@ -139,6 +139,8 @@ QDomElement LayerVector::createDomElement(QDomDocument& doc) const
         imageTag.setAttribute("src", fileName(keyframe));
         VectorImage* image = getVectorImageAtFrame(keyframe->pos());
         imageTag.setAttribute("opacity", image->getOpacity());
+        imageTag.setAttribute("tag", keyframe->tag());
+        imageTag.setAttribute("note", keyframe->note());
         layerElem.appendChild(imageTag);
 
         Q_ASSERT(QFileInfo(keyframe->fileName()).fileName() == fileName(keyframe));
@@ -176,8 +178,11 @@ void LayerVector::loadDomElement(const QDomElement& element, QString dataDirPath
                 getVectorImageAtFrame(position)->loadDomElement(imageElement);
                 getVectorImageAtFrame(position)->setOpacity(imageElement.attribute("opacity", "1.0").toDouble());
             }
-
-
+            if (KeyFrame* key = getKeyFrameAt(imageElement.attribute("frame").toInt()))
+            {
+                key->setTag(imageElement.attribute("tag", "0").toInt());
+                key->setNote(imageElement.attribute("note"));
+            }
 
             progressStep();
         }

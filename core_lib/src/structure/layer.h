@@ -58,6 +58,21 @@ public:
     bool visible() const { return mVisible; }
     void setVisible(bool b) { mVisible = b; }
 
+    // Stored as a QPainter::CompositionMode (0 = normal)
+    // Simple folders: layers that share a folder name
+    QString folder() const { return mFolder; }
+    void setFolder(const QString& folder) { mFolder = folder; }
+
+    bool locked() const { return mLocked; }
+    void setLocked(bool locked) { mLocked = locked; }
+    bool collapsed() const { return mCollapsed; }
+    void setCollapsed(bool collapsed) { mCollapsed = collapsed; }
+    QString color() const { return mColor; }
+    void setColor(const QString& color) { mColor = color; }
+
+    int blendMode() const { return mBlendMode; }
+    void setBlendMode(int mode) { mBlendMode = mode; }
+
     /** Get selected keyframe positions sorted by position */
     QList<int> selectedKeyFramesPositions() const { return mSelectedFrames_byPosition; }
 
@@ -181,6 +196,11 @@ private:
 
     LAYER_TYPE meType = UNDEFINED;
     int        mId = 0;
+    int mBlendMode = 0;
+    QString mFolder;
+    QString mColor;
+    bool mLocked = false;
+    bool mCollapsed = false;
     bool       mVisible = true;
     QString    mName;
 

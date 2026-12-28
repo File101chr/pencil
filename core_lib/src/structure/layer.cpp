@@ -700,6 +700,11 @@ QDomElement Layer::createBaseDomElement(QDomDocument& doc) const
     layerTag.setAttribute("name", name());
     layerTag.setAttribute("visibility", visible());
     layerTag.setAttribute("type", type());
+    layerTag.setAttribute("blend", mBlendMode);
+    layerTag.setAttribute("folder", mFolder);
+    layerTag.setAttribute("color", mColor);
+    layerTag.setAttribute("locked", mLocked);
+    layerTag.setAttribute("collapsed", mCollapsed);
     return layerTag;
 }
 
@@ -712,4 +717,9 @@ void Layer::loadBaseDomElement(const QDomElement& elem)
     }
     setName(elem.attribute("name", "untitled"));
     setVisible(elem.attribute("visibility", "1").toInt());
+    setBlendMode(elem.attribute("blend", "0").toInt());
+    setFolder(elem.attribute("folder"));
+    setColor(elem.attribute("color"));
+    setLocked(elem.attribute("locked", "0").toInt());
+    setCollapsed(elem.attribute("collapsed", "0").toInt());
 }

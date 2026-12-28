@@ -733,6 +733,7 @@ void Object::paintImage(QPainter& painter,int frameNumber,
         }
 
         painter.setOpacity(1.0);
+        painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
 
         if (layer->type() == Layer::BITMAP)
         {
