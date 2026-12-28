@@ -71,6 +71,7 @@ public:
     void resetLayerCache();
 
 private:
+    bool paintBlended(const QRect& blitRect);
 
     /**
      * CanvasPainter::initializePainter

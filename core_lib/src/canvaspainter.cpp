@@ -87,6 +87,8 @@ void CanvasPainter::ignoreTransformedSelection()
 
 void CanvasPainter::paintCached(const QRect& blitRect)
 {
+    if (paintBlended(blitRect)) { return; }
+
     if (!mPreLayersPixmapCacheValid)
     {
         QPainter preLayerPainter;
@@ -116,6 +118,35 @@ void CanvasPainter::paintCached(const QRect& blitRect)
     mainPainter.setWorldMatrixEnabled(false);
     mainPainter.drawPixmap(mPointZero, mPostLayersPixmap);
     mainPainter.setWorldMatrixEnabled(true);
+}
+
+// Blend modes need every layer composited onto the same surface, so the
+// cached below/above pixmaps cannot be used when a layer has one.
+bool CanvasPainter::paintBlended(const QRect& blitRect)
+{
+    bool blended = false;
+    for (int i = 0; i < mObject->getLayerCount(); ++i)
+    {
+        Layer* layer = mObject->getLayer(i);
+        blended = blended || (layer->visible() && layer->blendMode() != 0);
+    }
+    if (!blended) { return false; }
+
+    const int current = mCurrentLayerIndex;
+    const bool showAll = mOptions.eLayerVisibility != LayerVisibility::CURRENTONLY
+        || mObject->getLayer(current)->type() == Layer::CAMERA;
+
+    QPainter painter;
+    initializePainter(painter, mCanvas, blitRect);
+    if (showAll) { paintCurrentFrame(painter, blitRect, 0, current - 1); }
+
+    painter.setWorldMatrixEnabled(true);
+    painter.setWorldTransform(mViewTransform);
+    paintOnionSkin(painter, blitRect);
+
+    paintCurrentFrame(painter, blitRect, current, showAll ? mObject->getLayerCount() - 1 : current);
+    resetLayerCache();
+    return true;
 }
 
 void CanvasPainter::resetLayerCache()
@@ -174,6 +205,8 @@ void CanvasPainter::setPaintSettings(const Object* object, int currentLayer, int
 
 void CanvasPainter::paint(const QRect& blitRect)
 {
+    if (paintBlended(blitRect)) { return; }
+
     QPainter preLayerPainter;
     QPainter mainPainter;
     QPainter postLayerPainter;
@@ -330,7 +363,9 @@ void CanvasPainter::paintCurrentBitmapFrame(QPainter& painter, const QRect& blit
         paintTransformedSelection(currentBitmapPainter, paintedImage, mSelection);
     }
 
+    painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
     painter.drawPixmap(mPointZero, mCurrentLayerPixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
 }
 
 void CanvasPainter::paintCurrentVectorFrame(QPainter& painter, const QRect& blitRect, Layer* layer, bool isCurrentLayer)
@@ -369,7 +404,9 @@ void CanvasPainter::paintCurrentVectorFrame(QPainter& painter, const QRect& blit
     painter.setWorldMatrixEnabled(false);
     painter.setTransform(QTransform());
 
+    painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
     painter.drawPixmap(mPointZero, mCurrentLayerPixmap);
+    painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
 }
 
 void CanvasPainter::paintTransformedSelection(QPainter& painter, BitmapImage* bitmapImage, const QRect& selection) const
