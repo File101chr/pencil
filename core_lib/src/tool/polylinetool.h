@@ -69,6 +69,12 @@ private:
     void cancelPolyline();
     void endPolyline(QList<QPointF> points);
 
+    // 0 = polyline, 1 = rectangle, 2 = ellipse. Fixed while a shape is in progress.
+    int mShape = 0; // 3 = lasso fill
+    bool mFill = false;
+    QList<QPointF> shapePoints(QPointF end) const;
+    void finishShape(QPointF end);
+
 };
 
 #endif // POLYLINETOOL_H

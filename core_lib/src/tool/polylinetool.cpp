@@ -29,6 +29,7 @@ GNU General Public License for more details.
 #include "layervector.h"
 #include "layerbitmap.h"
 #include "vectorimage.h"
+#include <QtMath>
 
 
 PolylineTool::PolylineTool(QObject* parent) : StrokeTool(parent)
@@ -121,6 +122,16 @@ void PolylineTool::pointerPressEvent(PointerEvent* event)
     {
         if (layer->type() == Layer::BITMAP || layer->type() == Layer::VECTOR)
         {
+            if (mPoints.isEmpty())
+            {
+                mShape = QSettings(PENCIL2D, PENCIL2D).value("PolylineShape", 0).toInt();
+                mFill = mShape == 3 || (mShape != 0 && QSettings(PENCIL2D, PENCIL2D).value("PolylineFill", false).toBool());
+            }
+            else if (mShape != 0)
+            {
+                finishShape(getCurrentPoint()); // second click closes the shape
+                return;
+            }
             mScribbleArea->handleDrawingOnEmptyFrame();
 
             if (layer->type() == Layer::VECTOR)
@@ -151,6 +162,11 @@ void PolylineTool::pointerMoveEvent(PointerEvent* event)
     Layer* layer = mEditor->layers()->currentLayer();
     if (layer->type() == Layer::BITMAP || layer->type() == Layer::VECTOR)
     {
+        // The lasso follows the pointer while the button is held
+        if (mShape == 3 && !mPoints.isEmpty() && (event->buttons() & Qt::LeftButton))
+        {
+            mPoints << getCurrentPoint();
+        }
         drawPolyline(mPoints, getCurrentPoint());
     }
 
@@ -164,6 +180,19 @@ void PolylineTool::pointerReleaseEvent(PointerEvent* event)
         return;
     }
 
+    if (mShape == 3 && event->button() == Qt::LeftButton && !mPoints.isEmpty())
+    {
+        if (mPoints.size() > 2) { finishShape(getCurrentPoint()); }
+        else { cancelPolyline(); }
+    }
+
+    // Press, drag and release also draws a shape
+    if (mShape != 0 && mShape != 3 && mPoints.size() == 1 && event->button() == Qt::LeftButton
+        && QLineF(mPoints.first(), getCurrentPoint()).length() * mEditor->view()->scaling() > 4)
+    {
+        finishShape(getCurrentPoint());
+    }
+
     StrokeTool::pointerReleaseEvent(event);
 }
 
@@ -171,6 +200,7 @@ void PolylineTool::pointerDoubleClickEvent(PointerEvent* event)
 {
     mInterpolator.pointerPressEvent(event);
 
+    if (mShape != 0) { return; }
 
     if (mPoints.size() > 0) {
         if (mPoints.last() != getCurrentPoint()) {
@@ -211,6 +241,11 @@ bool PolylineTool::keyPressEvent(QKeyEvent* event)
     case Qt::Key_Return:
         if (mPoints.size() > 0)
         {
+            if (mShape != 0)
+            {
+                finishShape(getCurrentPoint());
+                return true;
+            }
             // include the current point before ending the line.
             mPoints << getCurrentPoint();
             SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
@@ -270,7 +305,12 @@ void PolylineTool::drawPolyline(QList<QPointF> points, QPointF endPoint)
 
         // Bitmap by default
         QPainterPath tempPath;
-        if (mSettings.bezierPathEnabled())
+        if (mShape != 0)
+        {
+            const QList<QPointF> outline = shapePoints(endPoint);
+            tempPath.addPolygon(QPolygonF(outline.toVector()));
+        }
+        else if (mSettings.bezierPathEnabled())
         {
             tempPath = BezierCurve(points).getSimplePath();
         }
@@ -278,10 +318,10 @@ void PolylineTool::drawPolyline(QList<QPointF> points, QPointF endPoint)
         {
             tempPath = BezierCurve(points).getStraightPath();
         }
-        tempPath.lineTo(endPoint);
+        if (mShape == 0) { tempPath.lineTo(endPoint); }
 
         // Ctrl key inverts closed behavior while held (XOR)
-        if ((mSettings.closedPathEnabled() == !mClosedPathOverrideEnabled) && points.size() > 1)
+        if (mShape == 0 && (mSettings.closedPathEnabled() == !mClosedPathOverrideEnabled) && points.size() > 1)
         {
             tempPath.closeSubpath();
         }
@@ -303,7 +343,8 @@ void PolylineTool::drawPolyline(QList<QPointF> points, QPointF endPoint)
             }
         }
 
-        mScribbleArea->drawPolyline(tempPath, pen, mSettings.AntiAliasingEnabled());
+        const QBrush brush = (mFill && layer->type() == Layer::BITMAP) ? QBrush(pen.color()) : QBrush(Qt::NoBrush);
+        mScribbleArea->drawPolyline(tempPath, pen, mSettings.AntiAliasingEnabled(), brush);
     }
 }
 
@@ -319,7 +360,7 @@ void PolylineTool::endPolyline(QList<QPointF> points)
 
     if (layer->type() == Layer::VECTOR)
     {
-        BezierCurve curve = BezierCurve(points, mSettings.bezierPathEnabled());
+        BezierCurve curve = BezierCurve(points, mShape == 0 && mSettings.bezierPathEnabled());
         if (mScribbleArea->makeInvisible() == true)
         {
             curve.setWidth(0);
@@ -338,13 +379,56 @@ void PolylineTool::endPolyline(QList<QPointF> points)
     }
     if (layer->type() == Layer::BITMAP)
     {
-        drawPolyline(points, points.last());
+        // A finished shape is already in the drawing buffer
+        if (mShape == 0) { drawPolyline(points, points.last()); }
     }
 
     mScribbleArea->endStroke();
     mEditor->setModified(mEditor->layers()->currentLayerIndex(), mEditor->currentFrame());
 
     clearToolData();
+}
+
+QList<QPointF> PolylineTool::shapePoints(QPointF end) const
+{
+    if (mShape == 3)
+    {
+        QList<QPointF> outline = mPoints;
+        outline << end << mPoints.first();
+        return outline;
+    }
+
+    const QPointF start = mPoints.first();
+    QPointF size = end - start;
+    if (mClosedPathOverrideEnabled) // Ctrl: square or circle
+    {
+        const qreal side = qMax(qAbs(size.x()), qAbs(size.y()));
+        size = QPointF(size.x() < 0 ? -side : side, size.y() < 0 ? -side : side);
+    }
+
+    const QRectF rect = QRectF(start, start + size).normalized();
+    if (mShape == 1)
+    {
+        return { rect.topLeft(), rect.topRight(), rect.bottomRight(), rect.bottomLeft(), rect.topLeft() };
+    }
+
+    QList<QPointF> points;
+    const int steps = 72;
+    for (int i = 0; i <= steps; ++i)
+    {
+        const qreal angle = 2.0 * M_PI * (i % steps) / steps;
+        points << rect.center() + QPointF(qCos(angle) * rect.width() / 2, qSin(angle) * rect.height() / 2);
+    }
+    return points;
+}
+
+void PolylineTool::finishShape(QPointF end)
+{
+    SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
+    mEditor->backup(typeName());
+    drawPolyline(mPoints, end);
+    endPolyline(shapePoints(end));
+    mEditor->undoRedo()->record(saveStateId, typeName());
 }
 
 void PolylineTool::setUseBezier(bool useBezier)
