@@ -653,6 +653,11 @@ void ScribbleArea::pointerPressEvent(PointerEvent* event)
     if ((currentTool()->type() != HAND || isCameraLayer) && (event->button() != Qt::RightButton) && (event->button() != Qt::MiddleButton || isCameraLayer))
     {
         Layer* layer = mEditor->layers()->currentLayer();
+        if (layer->locked() && currentTool()->type() != EYEDROPPER)
+        {
+            event->ignore();
+            return;
+        }
         if (!layer->visible())
         {
             event->ignore();
@@ -1195,7 +1200,7 @@ void ScribbleArea::drawBrush(QPointF thePoint, qreal brushWidth, qreal mOffset, 
     mTiledBuffer.drawBrush(thePoint, brushWidth, Qt::NoPen, brush, compMode, useAA);
 }
 
-void ScribbleArea::drawPolyline(QPainterPath path, QPen pen, bool useAA)
+void ScribbleArea::drawPolyline(QPainterPath path, QPen pen, bool useAA, QBrush brush)
 {
     BlitRect blitRect;
 
@@ -1208,7 +1213,7 @@ void ScribbleArea::drawPolyline(QPainterPath path, QPen pen, bool useAA)
     blitRect.extend(updateRect);
 
     mTiledBuffer.clear();
-    mTiledBuffer.drawPath(path, pen, Qt::NoBrush, QPainter::CompositionMode_SourceOver, useAA);
+    mTiledBuffer.drawPath(path, pen, brush, QPainter::CompositionMode_SourceOver, useAA);
 
     // And update only the affected area
     update(blitRect.adjusted(-1, -1, 1, 1));

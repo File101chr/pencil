@@ -226,6 +226,7 @@ void Editor::copyAndCut()
 
 void Editor::pasteFromPreviousFrame()
 {
+    if (layers()->currentLayer()->locked()) { return; }
     Layer* currentLayer = layers()->currentLayer();
     int prevFrame = currentLayer->getPreviousKeyFramePosition(mFrame);
     if (!currentLayer->keyExists(mFrame) || prevFrame == mFrame)
@@ -341,6 +342,7 @@ void Editor::pasteToFrames()
 
 void Editor::paste()
 {
+    if (layers()->currentLayer()->locked()) { return; }
     Layer* currentLayer = layers()->currentLayer();
 
     Q_ASSERT(currentLayer != nullptr);
@@ -1038,6 +1040,7 @@ void Editor::prepareSave()
 
 void Editor::clearCurrentFrame()
 {
+    if (layers()->currentLayer()->locked()) { return; }
     mScribbleArea->clearImage();
 }
 

@@ -159,7 +159,7 @@ protected:
     void resizeEvent(QResizeEvent*) override;
 
 public:
-    void drawPolyline(QPainterPath path, QPen pen, bool useAA);
+    void drawPolyline(QPainterPath path, QPen pen, bool useAA, QBrush brush = Qt::NoBrush);
     void drawPath(QPainterPath path, QPen pen, QBrush brush, QPainter::CompositionMode cm);
     void drawPen(QPointF thePoint, qreal brushWidth, QColor fillColor, bool useAA = true);
     void drawPencil(QPointF thePoint, qreal brushWidth, qreal fixedBrushFeather, QColor fillColor, qreal opacity);
