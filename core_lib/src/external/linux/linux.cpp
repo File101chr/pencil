@@ -28,7 +28,7 @@ namespace PlatformHandler
 {
     void configurePlatformSpecificSettings() {}
 
-    bool isDarkMode() { return false; }
+    bool isDarkMode() { return true; }
 
     void initialise()
     {
