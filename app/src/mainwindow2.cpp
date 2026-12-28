@@ -40,6 +40,20 @@ GNU General Public License for more details.
 #include <QSpinBox>
 
 // core_lib headers
+#include <QDialog>
+#include <QPainter>
+#include <QMouseEvent>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QVBoxLayout>
+#include <QCheckBox>
+#include <QListWidget>
+#include <QInputDialog>
+#include <QDir>
+#include <QRegularExpression>
+#include <QtMath>
+#include "layerbitmap.h"
+#include "bitmapimage.h"
 #include "pencildef.h"
 #include "pencilsettings.h"
 #include "object.h"
@@ -114,6 +128,40 @@ MainWindow2::MainWindow2(QWidget* parent) :
     ui(new Ui::MainWindow2)
 {
     ui->setupUi(this);
+
+    // Tools > Shape: what the polyline tool draws
+    QMenu* shapeMenu = ui->menuTools->addMenu(tr("Polyline Tool Shape"));
+    QActionGroup* shapeGroup = new QActionGroup(this);
+    const QStringList shapes = { tr("Polyline"), tr("Rectangle"), tr("Ellipse"), tr("Lasso Fill") };
+    const int currentShape = QSettings(PENCIL2D, PENCIL2D).value("PolylineShape", 0).toInt();
+    for (int i = 0; i < shapes.size(); ++i)
+    {
+        QAction* action = shapeMenu->addAction(shapes[i]);
+        action->setCheckable(true);
+        action->setChecked(i == currentShape);
+        shapeGroup->addAction(action);
+        connect(action, &QAction::triggered, this, [this, i] {
+            QSettings(PENCIL2D, PENCIL2D).setValue("PolylineShape", i);
+            mEditor->tools()->setCurrentTool(POLYLINE);
+        });
+    }
+
+    shapeMenu->addSeparator();
+    QAction* fillAction = shapeMenu->addAction(tr("Fill Shapes"));
+    fillAction->setCheckable(true);
+    fillAction->setChecked(QSettings(PENCIL2D, PENCIL2D).value("PolylineFill", false).toBool());
+    connect(fillAction, &QAction::toggled, this, [](bool on) {
+        QSettings(PENCIL2D, PENCIL2D).setValue("PolylineFill", on);
+    });
+
+    // Flash-style tools: motion tween and reusable symbols
+    ui->menuAnimation->addSeparator();
+    connect(ui->menuAnimation->addAction(tr("Create Motion Tween...")), &QAction::triggered, this, &MainWindow2::showTweenDialog);
+    QMenu* symbolMenu = ui->menuTools->addMenu(tr("Symbols"));
+    connect(symbolMenu->addAction(tr("Save as Symbol...")), &QAction::triggered, this, &MainWindow2::saveSymbol);
+    connect(symbolMenu->addAction(tr("Insert Symbol...")), &QAction::triggered, this, &MainWindow2::insertSymbol);
+
+    connect(ui->menuTools->addAction(tr("Distort Selection...")), &QAction::triggered, this, &MainWindow2::distortSelection);
 
     // View > Interface Scale
     QMenu* scaleMenu = ui->menuView->addMenu(tr("Interface Scale"));
@@ -1340,7 +1388,7 @@ void MainWindow2::setupKeyboardShortcuts()
     ui->actionAdd_Frame->setShortcut(cmdKeySeq(CMD_ADD_FRAME));
     ui->actionDuplicate_Frame->setShortcut(cmdKeySeq(CMD_DUPLICATE_FRAME));
     ui->actionRemove_Frame->setShortcut(cmdKeySeq(CMD_REMOVE_FRAME));
-    ui->actionAdd_Frame_Exposure->setShortcut(cmdKeySeq(CMD_SELECTION_ADD_FRAME_EXPOSURE));
+    ui->actionAdd_Frame_Exposure->setShortcuts({ cmdKeySeq(CMD_SELECTION_ADD_FRAME_EXPOSURE), QKeySequence(Qt::Key_F5) });
     ui->actionSubtract_Frame_Exposure->setShortcut(cmdKeySeq(CMD_SELECTION_SUBTRACT_FRAME_EXPOSURE));
     ui->actionReverse_Frames_Order->setShortcut(cmdKeySeq(CMD_REVERSE_SELECTED_FRAMES));
     ui->actionRemove_Frames->setShortcut(cmdKeySeq(CMD_REMOVE_SELECTED_FRAMES));
@@ -1781,4 +1829,272 @@ void MainWindow2::createToolbars()
     {
         ui->menuToolbars->addAction(tb->toggleViewAction());
     }
+}
+
+// Preview with four draggable corners
+class DistortView : public QWidget
+{
+public:
+    DistortView(const QImage& image, QWidget* parent) : QWidget(parent), mImage(image)
+    {
+        setFixedSize(480, 360);
+        mScale = qMin(240.0 / image.width(), 180.0 / image.height());
+        mOrigin = QPointF(240, 180) - QPointF(image.width(), image.height()) * mScale / 2;
+        mCorners = QPolygonF(QRectF(0, 0, image.width(), image.height()));
+        mCorners.resize(4);
+    }
+    QPolygonF corners() const { return mCorners; }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.fillRect(rect(), Qt::white);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        const QTransform view = QTransform::fromScale(mScale, mScale) * QTransform::fromTranslate(mOrigin.x(), mOrigin.y());
+        QPolygonF source(QRectF(0, 0, mImage.width(), mImage.height()));
+        source.resize(4);
+        QTransform warp;
+        if (QTransform::quadToQuad(source, mCorners, warp))
+        {
+            painter.setTransform(warp * view);
+            painter.drawImage(0, 0, mImage);
+            painter.resetTransform();
+        }
+        painter.setPen(QColor(61, 127, 180));
+        painter.drawPolygon(view.map(mCorners));
+        for (const QPointF& point : view.map(mCorners))
+        {
+            painter.fillRect(QRectF(point - QPointF(4, 4), QSizeF(8, 8)), QColor(61, 127, 180));
+        }
+    }
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        mDragging = -1;
+        for (int i = 0; i < 4; ++i)
+        {
+            if (QLineF(mOrigin + mCorners[i] * mScale, event->pos()).length() < 12) { mDragging = i; }
+        }
+    }
+    void mouseMoveEvent(QMouseEvent* event) override
+    {
+        if (mDragging < 0) { return; }
+        QPolygonF next = mCorners;
+        next[mDragging] = (QPointF(event->pos()) - mOrigin) / mScale;
+
+        // Keep the shape convex, otherwise the image folds over itself
+        int positive = 0;
+        for (int i = 0; i < 4; ++i)
+        {
+            const QPointF a = next[(i + 1) % 4] - next[i];
+            const QPointF b = next[(i + 2) % 4] - next[(i + 1) % 4];
+            positive += (a.x() * b.y() - a.y() * b.x() > 0) ? 1 : 0;
+        }
+        if (positive == 4) { mCorners = next; update(); }
+    }
+
+private:
+    QImage mImage;
+    QPolygonF mCorners;
+    QPointF mOrigin;
+    qreal mScale = 1;
+    int mDragging = -1;
+};
+
+void MainWindow2::distortSelection()
+{
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
+    Layer* layer = mEditor->layers()->currentLayer();
+    BitmapImage* target = layer->type() == Layer::BITMAP
+        ? static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(mEditor->currentFrame()) : nullptr;
+    if (target == nullptr || !mEditor->select()->somethingSelected()
+        || !mEditor->select()->selectionTransform().isIdentity())
+    {
+        QMessageBox::information(this, tr("Distort Selection"),
+                                 tr("Select part of a bitmap drawing first, without moving it."));
+        return;
+    }
+    const QRect area = mEditor->select()->mySelectionRect().toAlignedRect();
+    BitmapImage part = target->copy(area);
+    if (area.isEmpty() || part.image()->isNull()) { return; }
+    const QImage source = part.image()->copy();
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Distort Selection"));
+    QVBoxLayout* box = new QVBoxLayout(&dialog);
+    DistortView* view = new DistortView(source, &dialog);
+    box->addWidget(view);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    box->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) { return; }
+
+    QPolygonF from(QRectF(0, 0, source.width(), source.height()));
+    from.resize(4);
+    QTransform warp;
+    if (!QTransform::quadToQuad(from, view->corners(), warp)) { return; }
+    const QImage result = source.transformed(warp, Qt::SmoothTransformation)
+                                .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+
+    SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
+    mEditor->backup(tr("Distort Selection"));
+    target->clear(area);
+    BitmapImage pasted((area.topLeft() + view->corners().boundingRect().topLeft()).toPoint(), result);
+    target->paste(&pasted);
+    mEditor->setModified(mEditor->layers()->currentLayerIndex(), mEditor->currentFrame());
+    mEditor->undoRedo()->record(saveStateId, tr("Distort Selection"));
+    mEditor->deselectAll();
+    ui->scribbleArea->updateFrame();
+}
+
+static QString symbolFolder()
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/symbols";
+    QDir().mkpath(path);
+    return path;
+}
+
+void MainWindow2::showTweenDialog()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Motion Tween"));
+    QFormLayout* form = new QFormLayout(&dialog);
+    auto field = [&](const QString& label, int min, int max, int value) {
+        QSpinBox* box = new QSpinBox(&dialog);
+        box->setRange(min, max);
+        box->setValue(value);
+        form->addRow(label, box);
+        return box;
+    };
+    QSpinBox* frames = field(tr("New frames"), 1, 240, 12);
+    QSpinBox* dx = field(tr("Move right (px)"), -10000, 10000, 200);
+    QSpinBox* dy = field(tr("Move down (px)"), -10000, 10000, 0);
+    QSpinBox* scale = field(tr("Final size (%)"), 10, 500, 100);
+    QSpinBox* degrees = field(tr("Rotate (degrees)"), -3600, 3600, 0);
+    QCheckBox* ease = new QCheckBox(tr("Ease in and out"), &dialog);
+    form->addRow(ease);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    if (dialog.exec() != QDialog::Accepted) { return; }
+    if (!createTween(frames->value(), dx->value(), dy->value(), scale->value(), degrees->value(), ease->isChecked()))
+    {
+        QMessageBox::warning(this, tr("Motion Tween"),
+                             tr("Select a bitmap layer with a drawing, and leave the following frames empty."));
+    }
+}
+
+bool MainWindow2::createTween(int frames, int dx, int dy, int scalePercent, int degrees, bool ease)
+{
+    if (mEditor->layers()->currentLayer()->locked()) { return false; }
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->type() != Layer::BITMAP) { return false; }
+
+    const int start = mEditor->currentFrame();
+    BitmapImage* source = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(start);
+    if (source == nullptr || source->image()->isNull() || source->bounds().isEmpty()) { return false; }
+    for (int i = 1; i <= frames; ++i)
+    {
+        if (layer->keyExists(start + i)) { return false; } // never overwrite drawings
+    }
+
+    const QImage original = source->image()->copy();
+    const QPointF center = QRectF(source->bounds()).center();
+    for (int i = 1; i <= frames; ++i)
+    {
+        qreal t = static_cast<qreal>(i) / frames;
+        if (ease) { t = t * t * (3 - 2 * t); }
+
+        const qreal size = 1 + (scalePercent / 100.0 - 1) * t;
+        QTransform transform;
+        transform.rotate(degrees * t);
+        transform.scale(size, size);
+        const QImage image = original.transformed(transform, Qt::SmoothTransformation)
+                                     .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        const QPointF topLeft = center + QPointF(dx, dy) * t - QPointF(image.width(), image.height()) / 2;
+
+        BitmapImage* frame = new BitmapImage(topLeft.toPoint(), image);
+        layer->addKeyFrame(start + i, frame);
+        mEditor->setModified(mEditor->layers()->currentLayerIndex(), start + i);
+    }
+    emit mEditor->framesModified();
+    emit mEditor->updateTimeLine();
+    return true;
+}
+
+void MainWindow2::saveSymbol()
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->type() != Layer::BITMAP) { return; }
+    BitmapImage* source = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(mEditor->currentFrame());
+    if (source == nullptr || source->image()->isNull()) { return; }
+
+    QString name = QInputDialog::getText(this, tr("Save as Symbol"), tr("Name:"));
+    name.remove(QRegularExpression("[\\\\/:*?\"<>|]"));
+    if (name.trimmed().isEmpty()) { return; }
+    const QString path = symbolFolder() + "/" + name.trimmed() + ".png";
+    if (QFile::exists(path)
+        && QMessageBox::question(this, tr("Symbols"), tr("Replace the existing symbol?")) != QMessageBox::Yes)
+    {
+        return;
+    }
+
+    BitmapImage part = mEditor->select()->somethingSelected()
+        ? source->copy(mEditor->select()->mySelectionRect().toAlignedRect())
+        : source->copy();
+    if (!part.image()->save(path))
+    {
+        QMessageBox::warning(this, tr("Symbols"), tr("The symbol could not be saved."));
+    }
+}
+
+void MainWindow2::insertSymbol()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Insert Symbol"));
+    QVBoxLayout* box = new QVBoxLayout(&dialog);
+    QListWidget* list = new QListWidget(&dialog);
+    list->setViewMode(QListView::IconMode);
+    list->setIconSize(QSize(64, 64));
+    list->setResizeMode(QListView::Adjust);
+    const QDir folder(symbolFolder());
+    for (const QString& file : folder.entryList({ "*.png" }, QDir::Files, QDir::Name))
+    {
+        QListWidgetItem* item = new QListWidgetItem(QIcon(folder.filePath(file)), file.chopped(4), list);
+        item->setData(Qt::UserRole, folder.filePath(file));
+    }
+    box->addWidget(list);
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    box->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(list, &QListWidget::itemDoubleClicked, &dialog, &QDialog::accept);
+    dialog.resize(360, 260);
+
+    if (dialog.exec() != QDialog::Accepted || list->currentItem() == nullptr) { return; }
+    stampSymbol(QImage(list->currentItem()->data(Qt::UserRole).toString()));
+}
+
+void MainWindow2::stampSymbol(const QImage& image)
+{
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->type() != Layer::BITMAP || image.isNull()) { return; }
+
+    ui->scribbleArea->handleDrawingOnEmptyFrame();
+    BitmapImage* target = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(mEditor->currentFrame());
+    if (target == nullptr) { return; }
+
+    SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
+    mEditor->backup(tr("Insert Symbol"));
+    const QPointF center = mEditor->view()->mapScreenToCanvas(QPointF(ui->scribbleArea->rect().center()));
+    BitmapImage stamp((center - QPointF(image.width(), image.height()) / 2).toPoint(),
+                      image.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+    target->paste(&stamp);
+    mEditor->setModified(mEditor->layers()->currentLayerIndex(), mEditor->currentFrame());
+    mEditor->undoRedo()->record(saveStateId, tr("Insert Symbol"));
+    ui->scribbleArea->updateFrame();
 }

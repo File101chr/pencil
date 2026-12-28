@@ -33,6 +33,7 @@ class TimeLine : public BaseDockWidget
     Q_OBJECT
 
 public:
+    void updateLayerView();
     TimeLine( QWidget* parent );
 
     void initUI() override;
@@ -41,7 +42,6 @@ public:
 
     void updateFrame( int frameNumber );
     void updateLayerNumber( int number );
-    void updateLayerView();
     void updateLength();
     void updateContent();
     void setLoop( bool loop );

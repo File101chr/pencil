@@ -17,9 +17,12 @@ GNU General Public License for more details.
 
 #include "timelinecells.h"
 
+#include <algorithm>
 #include <QApplication>
 #include <QResizeEvent>
 #include <QInputDialog>
+#include <QColorDialog>
+#include <QMenu>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSettings>
@@ -109,36 +112,38 @@ void TimeLineCells::setFrameSize(int size)
     updateContent();
 }
 
+QList<TimeLineCells::Row> TimeLineCells::rows() const
+{
+    QList<Row> result;
+    const Object* object = mEditor->object();
+    QString folder;
+    bool collapsed = false;
+    // Top row is the last layer. Neighbouring layers with one folder name form a group.
+    for (int i = object->getLayerCount() - 1; i >= 0; --i)
+    {
+        const Layer* layer = object->getLayer(i);
+        if (!layer->folder().isEmpty() && layer->folder() != folder)
+        {
+            collapsed = layer->collapsed();
+            result << Row{ i, true };
+        }
+        folder = layer->folder();
+        if (folder.isEmpty() || !collapsed) { result << Row{ i, false }; }
+    }
+    return result;
+}
+
+int TimeLineCells::rowAt(int y) const
+{
+    return y < mOffsetY ? -1 : mLayerOffset + (y - mOffsetY) / mLayerHeight;
+}
+
 int TimeLineCells::getLayerNumber(int y) const
 {
-    int layerNumber = mLayerOffset + (y - mOffsetY) / mLayerHeight;
-
-    int totalLayerCount = mEditor->object()->getLayerCount();
-
-    // Layers numbers are displayed in descending order
-    // The last row is layer 0
-    if (layerNumber <= totalLayerCount)
-        layerNumber = (totalLayerCount - 1) - layerNumber;
-    else
-        layerNumber = 0;
-
-    if (y < mOffsetY)
-    {
-        layerNumber = -1;
-    }
-
-    if (layerNumber >= totalLayerCount)
-    {
-        layerNumber = totalLayerCount;
-    }
-
-    //If the mouse release event if fired with mouse off the frame of the application
-    // mEditor->object()->getLayerCount() doesn't return the correct value.
-    if (layerNumber < -1)
-    {
-        layerNumber = -1;
-    }
-    return layerNumber;
+    const QList<Row> list = rows();
+    const int row = rowAt(y);
+    if (row < 0 || row >= list.size() || list[row].header) { return -1; }
+    return list[row].layer;
 }
 
 int TimeLineCells::getInbetweenLayerNumber(int y) const {
@@ -157,7 +162,15 @@ int TimeLineCells::getInbetweenLayerNumber(int y) const {
 
 int TimeLineCells::getLayerY(int layerNumber) const
 {
-    return mOffsetY + (mEditor->object()->getLayerCount() - 1 - layerNumber - mLayerOffset)*mLayerHeight;
+    const QList<Row> list = rows();
+    for (int row = 0; row < list.size(); ++row)
+    {
+        if (!list[row].header && list[row].layer == layerNumber)
+        {
+            return mOffsetY + (row - mLayerOffset) * mLayerHeight;
+        }
+    }
+    return -10000; // inside a collapsed folder
 }
 
 void TimeLineCells::updateFrame(int frameNumber)
@@ -311,6 +324,33 @@ void TimeLineCells::drawContent()
         }
     }
 
+    // Folder header rows
+    const QList<Row> list = rows();
+    for (int row = 0; row < list.size(); ++row)
+    {
+        if (!list[row].header) { continue; }
+        const Layer* top = object->getLayer(list[row].layer);
+        const int y = mOffsetY + (row - mLayerOffset) * mLayerHeight;
+        painter.fillRect(0, y, width(), mLayerHeight - 1, QColor(72, 72, 72));
+        if (mType != TIMELINE_CELL_TYPE::Layers) { continue; }
+
+        const int mid = y + mLayerHeight / 2;
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(QPen(palette.color(QPalette::Text), 1));
+        painter.setBrush(top->visible() ? palette.brush(QPalette::Text) : QBrush(Qt::NoBrush));
+        painter.drawEllipse(6, mid - 5, 9, 9);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(palette.color(QPalette::Text));
+        painter.drawPolygon(top->collapsed()
+            ? QPolygon({ QPoint(23, mid - 4), QPoint(29, mid), QPoint(23, mid + 4) })
+            : QPolygon({ QPoint(21, mid - 2), QPoint(31, mid - 2), QPoint(26, mid + 3) }));
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.fillRect(38, mid - 6, 7, 3, QColor(224, 180, 90));
+        painter.fillRect(38, mid - 4, 16, 10, QColor(224, 180, 90));
+        painter.setPen(palette.color(QPalette::Text));
+        painter.drawText(QPoint(60, y + (2 * mLayerHeight) / 3), top->folder());
+    }
+
     // --- draw track bar background
     painter.setPen(Qt::NoPen);
     painter.setBrush(palette.color(QPalette::Base));
@@ -405,7 +445,7 @@ void TimeLineCells::paintTrack(QPainter& painter, const Layer* layer,
     if (!layer->visible()) col.setAlpha(64);
 
     painter.save();
-    painter.setBrush(col);
+    painter.setBrush(palette.color(QPalette::Base)); // empty lane
     painter.setPen(QPen(QBrush(palette.color(QPalette::Mid)), 1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     painter.drawRect(x, y - 1, width, height);
 
@@ -419,6 +459,32 @@ void TimeLineCells::paintTrack(QPainter& painter, const Layer* layer,
     if (selected)
     {
         paintSelection(painter, x, y, width, height);
+    }
+
+    // As in Animate: colour only the frames on which each drawing is shown.
+    // The last drawing of a layer lasts until the end of the animation.
+    if (layer->type() != Layer::SOUND)
+    {
+        QList<int> positions;
+        layer->foreachKeyFrame([&](KeyFrame* key) { positions << key->pos(); });
+        std::sort(positions.begin(), positions.end());
+        const int last = mEditor->layers()->animationLength();
+        for (int i = 0; i < positions.size(); ++i)
+        {
+            const int start = positions[i];
+            const int end = i + 1 < positions.size() ? positions[i + 1] - 1 : qMax(last, start);
+            const int left = getFrameX(start) - frameSize + 2;
+            const QRect span(left, y + 1, getFrameX(end) - left, height - 4);
+            painter.fillRect(span, col);
+            painter.setPen(QColor(20, 20, 20));
+            painter.setBrush(Qt::NoBrush);
+            painter.drawRect(span);
+            if (end > start) // end-of-exposure marker
+            {
+                painter.drawRect(span.right() - frameSize / 2 - 1, span.center().y() - 4, frameSize / 2 - 2, 8);
+            }
+        }
+        painter.setBrush(col.darker(125));
     }
 
     paintFrames(painter, col, layer, y, height, selected, frameSize);
@@ -464,6 +530,22 @@ void TimeLineCells::paintFrames(QPainter& painter, QColor trackCol, const Layer*
         }
 
         painter.drawRect(recLeft, recTop, recWidth, recHeight);
+    });
+
+    layer->foreachKeyFrame([&](KeyFrame* key)
+    {
+        const int framePos = key->pos();
+        // Tag stripe and note marker
+        if (key->tag() > 0 || !key->note().isEmpty())
+        {
+            const QColor colors[] = { Qt::transparent, QColor(230, 80, 70), QColor(80, 190, 110), QColor(170, 120, 220) };
+            painter.save();
+            painter.setPen(Qt::NoPen);
+            const int left = getFrameX(framePos) - standardWidth;
+            if (key->tag() > 0 && key->tag() < 4) { painter.fillRect(left, y + height - 9, standardWidth, 6, colors[key->tag()]); }
+            if (!key->note().isEmpty()) { painter.fillRect(left, recTop, 5, 5, Qt::white); }
+            painter.restore();
+        }
     });
 }
 
@@ -594,10 +676,23 @@ void TimeLineCells::paintLabel(QPainter& painter, const Layer* layer,
     painter.drawEllipse(x + 6, y + 4, 9, 9);
     painter.setRenderHint(QPainter::Antialiasing, false);
 
-    if (layer->type() == Layer::BITMAP) painter.drawPixmap(QPoint(22, y - 1), QPixmap(":icons/themes/playful/timeline/cell-bitmap.svg"));
-    if (layer->type() == Layer::VECTOR) painter.drawPixmap(QPoint(22, y - 1), QPixmap(":icons/themes/playful/timeline/cell-vector.svg"));
-    if (layer->type() == Layer::SOUND) painter.drawPixmap(QPoint(22, y - 1), QPixmap(":icons/themes/playful/timeline/cell-sound.svg"));
-    if (layer->type() == Layer::CAMERA) painter.drawPixmap(QPoint(22, y - 1), QPixmap(":icons/themes/playful/timeline/cell-camera.svg"));
+    // Lock and layer colour columns
+    painter.save();
+    const int mid = y + height / 2;
+    painter.setPen(layer->locked() ? QColor(255, 200, 80) : QColor(120, 120, 120));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawArc(x + 20, mid - 7, 7, 9, 0, 180 * 16);
+    painter.fillRect(x + 19, mid - 2, 10, 7, painter.pen().color());
+    const QColor swatch = layer->color().isEmpty()
+        ? QColor::fromHsv(qHash(layer->name()) % 360, 180, 230) : QColor(layer->color());
+    painter.fillRect(x + 32, mid - 5, 9, 9, swatch);
+    painter.restore();
+    const int indent = layer->folder().isEmpty() ? 0 : 10;
+
+    if (layer->type() == Layer::BITMAP) painter.drawPixmap(QPoint(44 + indent, y - 1), QPixmap(":icons/themes/playful/timeline/cell-bitmap.svg"));
+    if (layer->type() == Layer::VECTOR) painter.drawPixmap(QPoint(44 + indent, y - 1), QPixmap(":icons/themes/playful/timeline/cell-vector.svg"));
+    if (layer->type() == Layer::SOUND) painter.drawPixmap(QPoint(44 + indent, y - 1), QPixmap(":icons/themes/playful/timeline/cell-sound.svg"));
+    if (layer->type() == Layer::CAMERA) painter.drawPixmap(QPoint(44 + indent, y - 1), QPixmap(":icons/themes/playful/timeline/cell-camera.svg"));
 
     if (selected)
     {
@@ -607,7 +702,7 @@ void TimeLineCells::paintLabel(QPainter& painter, const Layer* layer,
     {
         painter.setPen(palette.color(QPalette::Text));
     }
-    painter.drawText(QPoint(45, y + (2 * height) / 3), layer->name());
+    painter.drawText(QPoint(67 + indent, y + (2 * height) / 3), layer->name());
 }
 
 void TimeLineCells::paintSelection(QPainter& painter, int x, int y, int width, int height) const
@@ -820,6 +915,54 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
 
     primaryButton = event->button();
 
+    const int row = rowAt(event->pos().y());
+    const QList<Row> list = rows();
+    if (row >= 0 && row < list.size() && list[row].header)
+    {
+        mStartLayerNumber = -1;
+        if (mType == TIMELINE_CELL_TYPE::Layers) { clickHeader(list[row].layer, event->pos().x()); }
+        return;
+    }
+
+    // Lock and colour columns
+    if (mType == TIMELINE_CELL_TYPE::Layers && event->button() == Qt::LeftButton && layerNumber != -1
+        && event->pos().x() >= 15 && event->pos().x() < 43)
+    {
+        Layer* layer = mEditor->object()->getLayer(layerNumber);
+        if (event->pos().x() < 30)
+        {
+            layer->setLocked(!layer->locked());
+        }
+        else
+        {
+            const QColor color = QColorDialog::getColor(Qt::white, this, tr("Layer Color"));
+            if (color.isValid()) { layer->setColor(color.name()); }
+        }
+        mStartLayerNumber = -1;
+        mTimeLine->updateContent();
+        return;
+    }
+
+    // Right click opens a menu for the frame or the layer under the pointer
+    if (event->button() == Qt::RightButton && layerNumber != -1 && layerNumber < mEditor->object()->getLayerCount())
+    {
+        const Layer::LAYER_TYPE type = mEditor->object()->getLayer(layerNumber)->type();
+        if (type == Layer::BITMAP || type == Layer::VECTOR)
+        {
+            mEditor->layers()->setCurrentLayer(layerNumber);
+            if (mType == TIMELINE_CELL_TYPE::Layers)
+            {
+                showLayerMenu(event->pos());
+            }
+            else
+            {
+                mEditor->scrubTo(frameNumber);
+                showFrameMenu(frameNumber, event->pos());
+            }
+            return;
+        }
+    }
+
     switch (mType)
     {
     case TIMELINE_CELL_TYPE::Layers:
@@ -1007,7 +1150,7 @@ void TimeLineCells::mouseMoveEvent(QMouseEvent* event)
                         Layer *currentLayer = mEditor->object()->getLayer(mStartLayerNumber);
 
                         // Check if the frame we clicked was selected
-                        if (mCanMoveFrame) {
+                        if (mCanMoveFrame && !currentLayer->locked()) {
 
                             // If it is the case, we move the selected frames in the layer
                             mMovingFrames = true;
@@ -1131,7 +1274,7 @@ void TimeLineCells::mouseDoubleClickEvent(QMouseEvent* event)
             // deselected now instead.
             layer->setFrameSelected(frameNumber, true);
         }
-        else if (mType == TIMELINE_CELL_TYPE::Layers && event->pos().x() >= 15)
+        else if (mType == TIMELINE_CELL_TYPE::Layers && event->pos().x() >= 43)
         {
             editLayerProperties(layer);
         }
@@ -1250,4 +1393,153 @@ void TimeLineCells::onDidLeaveWidget()
     // Reset last known frame pos to avoid wrong UI states when leaving the widget
     mFramePosMoveX = 0;
     update();
+}
+
+void TimeLineCells::showFrameMenu(int frame, QPoint pos)
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    const bool hasKey = layer->keyExists(frame);
+    KeyFrame* key = layer->getLastKeyFrameAtPosition(frame); // the drawing shown here
+
+    QMenu menu(this);
+    QAction* insert = menu.addAction(tr("Insert Empty Keyframe (F7)"), this, [this] { emit mTimeLine->insertKeyClick(); });
+    insert->setEnabled(!hasKey);
+    QAction* duplicate = menu.addAction(tr("Duplicate Keyframe (F6)"), this, [this] { emit mTimeLine->duplicateKeyClick(); });
+    duplicate->setEnabled(hasKey);
+    QAction* extend = menu.addAction(tr("Extend Exposure (F5)"), this, [this, layer, key] {
+        layer->insertExposureAt(key->pos());
+        emit mEditor->framesModified();
+        mTimeLine->updateContent();
+    });
+    extend->setEnabled(key != nullptr);
+    QAction* remove = menu.addAction(tr("Delete Keyframe"), this, [this] { emit mTimeLine->removeKeyClick(); });
+    remove->setEnabled(hasKey);
+
+    if (key != nullptr)
+    {
+        auto changed = [this, key] {
+            mEditor->setModified(mEditor->layers()->currentLayerIndex(), key->pos());
+            mTimeLine->updateContent();
+        };
+        menu.addSeparator();
+        QMenu* tags = menu.addMenu(tr("Frame Tag"));
+        const QStringList names = { tr("None"), tr("Key"), tr("Breakdown"), tr("In-between") };
+        for (int i = 0; i < names.size(); ++i)
+        {
+            QAction* action = tags->addAction(names[i], this, [key, changed, i] { key->setTag(i); changed(); });
+            action->setCheckable(true);
+            action->setChecked(key->tag() == i);
+        }
+        menu.addAction(tr("Edit Note..."), this, [this, key, changed] {
+            bool ok = false;
+            const QString note = QInputDialog::getText(this, tr("Frame Note"), tr("Note:"), QLineEdit::Normal, key->note(), &ok);
+            if (ok) { key->setNote(note); changed(); }
+        });
+        if (!key->note().isEmpty())
+        {
+            menu.addAction(key->note().left(60))->setEnabled(false);
+        }
+    }
+    if (layer->locked())
+    {
+        for (QAction* action : menu.actions()) { action->setEnabled(false); }
+    }
+    menu.exec(mapToGlobal(pos));
+}
+
+void TimeLineCells::showLayerMenu(QPoint pos)
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    QMenu menu(this);
+    QMenu* blend = menu.addMenu(tr("Blend Mode"));
+    const QList<QPair<QString, int>> modes = {
+        { tr("Normal"), QPainter::CompositionMode_SourceOver },
+        { tr("Multiply"), QPainter::CompositionMode_Multiply },
+        { tr("Screen"), QPainter::CompositionMode_Screen },
+        { tr("Overlay"), QPainter::CompositionMode_Overlay },
+        { tr("Darken"), QPainter::CompositionMode_Darken },
+        { tr("Lighten"), QPainter::CompositionMode_Lighten },
+        { tr("Add"), QPainter::CompositionMode_Plus } };
+    for (const auto& mode : modes)
+    {
+        const int value = mode.second;
+        QAction* action = blend->addAction(mode.first, this, [this, layer, value] {
+            layer->setBlendMode(value);
+            emit mEditor->framesModified();
+        });
+        action->setCheckable(true);
+        action->setChecked(layer->blendMode() == value);
+    }
+    menu.addSeparator();
+    menu.addAction(tr("Set Folder..."), this, [this, layer] {
+        bool ok = false;
+        const QString name = QInputDialog::getText(this, tr("Folder"), tr("Folder name (empty to remove):"),
+                                                   QLineEdit::Normal, layer->folder(), &ok);
+        if (!ok) { return; }
+        layer->setFolder(name.trimmed());
+        layer->setCollapsed(false);
+        const Object* object = mEditor->object();
+        int from = mEditor->currentLayerIndex();
+        for (int i = 0; i < object->getLayerCount(); ++i)
+        {
+            Layer* other = object->getLayer(i);
+            if (other == layer || layer->folder().isEmpty() || other->folder() != layer->folder()) { continue; }
+            layer->setCollapsed(other->collapsed());
+            // Move the layer next to the rest of its folder
+            const int to = from > i ? i + 1 : i - 1;
+            while (from != to)
+            {
+                const int next = from > to ? from - 1 : from + 1;
+                mEditor->swapLayers(from, next);
+                from = next;
+            }
+            mEditor->layers()->setCurrentLayer(from);
+            break;
+        }
+        mTimeLine->updateLayerView();
+        mTimeLine->updateContent();
+    });
+    if (!layer->folder().isEmpty())
+    {
+        auto show = [this, layer](bool visible) {
+            for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+            {
+                Layer* other = mEditor->object()->getLayer(i);
+                if (other->folder() == layer->folder()) { other->setVisible(visible); }
+            }
+            emit mEditor->framesModified();
+            mTimeLine->updateContent();
+        };
+        menu.addAction(tr("Show Folder"), this, [show] { show(true); });
+        menu.addAction(tr("Hide Folder"), this, [show] { show(false); });
+    }
+    menu.exec(mapToGlobal(pos));
+}
+
+void TimeLineCells::setFolderState(const QString& folder, std::function<void(Layer*)> change)
+{
+    for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+    {
+        Layer* layer = mEditor->object()->getLayer(i);
+        if (layer->folder() == folder) { change(layer); }
+    }
+}
+
+// Header columns: visibility, collapse triangle
+void TimeLineCells::clickHeader(int layerIndex, int x)
+{
+    const Layer* top = mEditor->object()->getLayer(layerIndex);
+    if (x < 17)
+    {
+        const bool visible = !top->visible();
+        setFolderState(top->folder(), [visible](Layer* layer) { layer->setVisible(visible); });
+        emit mEditor->framesModified();
+    }
+    else
+    {
+        const bool collapsed = !top->collapsed();
+        setFolderState(top->folder(), [collapsed](Layer* layer) { layer->setCollapsed(collapsed); });
+        mTimeLine->updateLayerView();
+    }
+    mTimeLine->updateContent();
 }

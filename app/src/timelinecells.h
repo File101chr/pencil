@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #define TIMELINECELLS_H
 
 #include <QString>
+#include <functional>
 #include <QWidget>
 #include "layercamera.h"
 
@@ -62,6 +63,18 @@ public:
     bool didDetachLayer() const;
 
     void showCameraMenu(QPoint pos);
+    void showFrameMenu(int frame, QPoint pos);
+    void showLayerMenu(QPoint pos);
+
+    // One visible row of the timeline: a layer, or the header of a folder
+    struct Row { int layer; bool header; };
+    QList<Row> rows() const;
+    int rowAt(int y) const;
+    void clickHeader(int layerIndex, int x);
+    void setFolderState(const QString& folder, std::function<void(Layer*)> change);
+public:
+    int rowCount() const { return rows().size(); }
+private:
 
 signals:
     void mouseMovedY(int);

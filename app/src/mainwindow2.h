@@ -120,6 +120,12 @@ private slots:
     void updateLayerMenu();
     void autoSaveTimeout();
 private:
+    void showTweenDialog();
+    void distortSelection();
+    bool createTween(int frames, int dx, int dy, int scalePercent, int degrees, bool ease);
+    void saveSymbol();
+    void insertSymbol();
+    void stampSymbol(const QImage& image);
     void newObject();
     bool newObjectFromPresets(int presetIndex);
     bool openObject(const QString& strFilename);

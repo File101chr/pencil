@@ -722,16 +722,19 @@ void ActionCommands::exposeSelectedFrames(int offset)
 
 void ActionCommands::addExposureToSelectedFrames()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
     exposeSelectedFrames(1);
 }
 
 void ActionCommands::subtractExposureFromSelectedFrames()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
     exposeSelectedFrames(-1);
 }
 
 Status ActionCommands::insertKeyFrameAtCurrentPosition()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return Status::SAFE; }
     Layer* currentLayer = mEditor->layers()->currentLayer();
     int currentPosition = mEditor->currentFrame();
 
@@ -741,6 +744,7 @@ Status ActionCommands::insertKeyFrameAtCurrentPosition()
 
 void ActionCommands::removeSelectedFrames()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
     Layer* currentLayer = mEditor->layers()->currentLayer();
 
     if (!currentLayer->hasAnySelectedFrames()) { return; }
@@ -778,6 +782,7 @@ void ActionCommands::reverseSelectedFrames()
 
 void ActionCommands::removeKey()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
     mEditor->removeKey();
 }
 
@@ -804,6 +809,7 @@ void ActionCommands::duplicateLayer()
 
 void ActionCommands::duplicateKey()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return; }
     Layer* layer = mEditor->layers()->currentLayer();
     if (layer == nullptr) return;
     if (!layer->visible())
@@ -923,6 +929,7 @@ Status ActionCommands::addNewSoundLayer()
 
 Status ActionCommands::deleteCurrentLayer()
 {
+    if (mEditor->layers()->currentLayer()->locked()) { return Status::SAFE; }
     LayerManager* layerMgr = mEditor->layers();
     QString strLayerName = layerMgr->currentLayer()->name();
 

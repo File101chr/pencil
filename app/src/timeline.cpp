@@ -313,7 +313,7 @@ void TimeLine::updateLayerView()
     int pageDisplay = (mTracks->height() - mTracks->getOffsetY()) / mTracks->getLayerHeight();
 
     mVScrollbar->setMinimum(0);
-    mVScrollbar->setMaximum(qMax(0, mNumLayers - pageDisplay));
+    mVScrollbar->setMaximum(qMax(0, mTracks->rowCount() - pageDisplay));
     updateContent();
 }
 
