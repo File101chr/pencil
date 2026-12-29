@@ -21,6 +21,12 @@ GNU General Public License for more details.
 #include <QApplication>
 #include <QResizeEvent>
 #include <QInputDialog>
+#include <QMessageBox>
+#include <QLineEdit>
+#include <QComboBox>
+#include <QFormLayout>
+#include <QDialogButtonBox>
+#include <QDialog>
 #include <QColorDialog>
 #include <QMenu>
 #include <QPainter>
@@ -38,6 +44,8 @@ GNU General Public License for more details.
 #include "preferencemanager.h"
 #include "undoredomanager.h"
 #include "timeline.h"
+#include "bitmapimage.h"
+#include "layerbitmap.h"
 
 #include "cameracontextmenu.h"
 
@@ -481,7 +489,7 @@ void TimeLineCells::paintTrack(QPainter& painter, const Layer* layer,
             painter.drawRect(span);
             if (end > start) // end-of-exposure marker
             {
-                painter.drawRect(span.right() - frameSize / 2 - 1, span.center().y() - 4, frameSize / 2 - 2, 8);
+                painter.drawRect(span.right() - 5, span.center().y() - 2, 3, 4);
             }
         }
         painter.setBrush(col.darker(125));
@@ -1031,6 +1039,15 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
                         currentLayer->selectAllFramesAfter(frameNumber);
                         emit mEditor->selectedFramesChanged();
                     }
+                    // Press on a drawing: select it and allow dragging right away
+                    else if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+                             && currentLayer->keyExists(frameNumber) && !currentLayer->isFrameSelected(frameNumber))
+                    {
+                        mClickSelecting = true;
+                        mCanMoveFrame = true;
+                        currentLayer->toggleFrameSelected(frameNumber, false);
+                        emit mEditor->selectedFramesChanged();
+                    }
                     // Check if we are clicking on a non selected frame
                     else if (!currentLayer->isFrameSelected(frameNumber))
                     {
@@ -1322,15 +1339,45 @@ void TimeLineCells::editLayerName(Layer* layer) const
 {
     QRegularExpression regex("([\\x{FFEF}-\\x{FFFF}])+");
 
-    bool ok;
-    QString name = QInputDialog::getText(nullptr, tr("Layer Properties"),
-                                         tr("Layer name:"), QLineEdit::Normal,
-                                         layer->name(), &ok);
-    name.replace(regex, "");
-    if (!ok || name.isEmpty())
+    QDialog dialog;
+    dialog.setWindowTitle(tr("Layer Properties"));
+    QFormLayout* form = new QFormLayout(&dialog);
+    QLineEdit* nameEdit = new QLineEdit(layer->name(), &dialog);
+    form->addRow(tr("Layer name:"), nameEdit);
+
+    QComboBox* blend = new QComboBox(&dialog);
+    if (layer->type() == Layer::BITMAP || layer->type() == Layer::VECTOR)
     {
-        return;
+        const QList<QPair<QString, int>> modes = {
+            { tr("Normal"), QPainter::CompositionMode_SourceOver },
+            { tr("Multiply"), QPainter::CompositionMode_Multiply },
+            { tr("Screen"), QPainter::CompositionMode_Screen },
+            { tr("Overlay"), QPainter::CompositionMode_Overlay },
+            { tr("Darken"), QPainter::CompositionMode_Darken },
+            { tr("Lighten"), QPainter::CompositionMode_Lighten },
+            { tr("Add"), QPainter::CompositionMode_Plus } };
+        for (const auto& mode : modes) { blend->addItem(mode.first, mode.second); }
+        blend->setCurrentIndex(qMax(0, blend->findData(layer->blendMode())));
+        form->addRow(tr("Blend mode:"), blend);
     }
+    else
+    {
+        blend->hide();
+    }
+
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) { return; }
+
+    if (blend->count() > 0 && blend->currentData().toInt() != layer->blendMode())
+    {
+        layer->setBlendMode(blend->currentData().toInt());
+        emit mEditor->framesModified();
+    }
+    const QString name = nameEdit->text().remove(regex);
+    if (name.isEmpty()) { return; }
 
     mEditor->layers()->renameLayer(layer, name);
 }
@@ -1395,6 +1442,128 @@ void TimeLineCells::onDidLeaveWidget()
     update();
 }
 
+// Smallest rectangle holding any visible pixel
+static QImage contentOf(BitmapImage* bitmap, QRect& area)
+{
+    const QImage image = bitmap->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    int left = image.width(), top = image.height(), right = -1, bottom = -1;
+    for (int y = 0; y < image.height(); ++y)
+    {
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+        {
+            if (qAlpha(line[x]) == 0) { continue; }
+            left = qMin(left, x); right = qMax(right, x);
+            top = qMin(top, y); bottom = qMax(bottom, y);
+        }
+    }
+    if (right < 0) { area = QRect(); return QImage(); }
+    const QRect used(left, top, right - left + 1, bottom - top + 1);
+    area = used.translated(bitmap->topLeft());
+    return image.copy(used);
+}
+
+// Approximate distance (in pixels) from every pixel to the nearest pixel where mask == target
+static QVector<float> distanceTo(const QVector<bool>& mask, int w, int h, bool target)
+{
+    QVector<float> d(w * h);
+    for (int i = 0; i < w * h; ++i) { d[i] = mask[i] == target ? 0.f : 1e9f; }
+    auto relax = [&](int x, int y, int dx, int dy, float cost) {
+        const int nx = x + dx, ny = y + dy;
+        if (nx >= 0 && ny >= 0 && nx < w && ny < h) { d[y * w + x] = qMin(d[y * w + x], d[ny * w + nx] + cost); }
+    };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            relax(x, y, -1, 0, 1.f); relax(x, y, 0, -1, 1.f); relax(x, y, -1, -1, 1.414f); relax(x, y, 1, -1, 1.414f);
+        }
+    for (int y = h - 1; y >= 0; --y)
+        for (int x = w - 1; x >= 0; --x)
+        {
+            relax(x, y, 1, 0, 1.f); relax(x, y, 0, 1, 1.f); relax(x, y, 1, 1, 1.414f); relax(x, y, -1, 1, 1.414f);
+        }
+    return d;
+}
+
+// Signed distance to the outline (negative inside) and the average colour of a shape
+static QVector<float> signedDistance(const QImage& image, QSize size, int pad, QColor& color)
+{
+    const int w = size.width() + pad * 2, h = size.height() + pad * 2;
+    const QImage scaled = image.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                               .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QVector<bool> mask(w * h, false);
+    double r = 0, g = 0, b = 0, a = 0;
+    for (int y = 0; y < size.height(); ++y)
+        for (int x = 0; x < size.width(); ++x)
+        {
+            const QRgb pixel = scaled.pixel(x, y);
+            const int alpha = qAlpha(pixel);
+            mask[(y + pad) * w + x + pad] = alpha > 127;
+            r += qRed(pixel) * alpha; g += qGreen(pixel) * alpha; b += qBlue(pixel) * alpha; a += alpha;
+        }
+    if (a > 0) { color = QColor(qBound(0, int(r / a), 255), qBound(0, int(g / a), 255), qBound(0, int(b / a), 255)); }
+    QVector<float> outside = distanceTo(mask, w, h, true);
+    const QVector<float> inside = distanceTo(mask, w, h, false);
+    for (int i = 0; i < w * h; ++i) { outside[i] = mask[i] ? 0.5f - inside[i] : outside[i] - 0.5f; }
+    return outside;
+}
+
+// Fill the frames between two keyframes, as Animate's tweens do
+bool TimeLineCells::tweenKeys(int first, int last, bool shape)
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->type() != Layer::BITMAP || layer->locked() || last - first < 2) { return false; }
+    LayerBitmap* bitmapLayer = static_cast<LayerBitmap*>(layer);
+    QRect fromArea, toArea;
+    const QImage from = contentOf(bitmapLayer->getBitmapImageAtFrame(first), fromArea);
+    const QImage to = contentOf(bitmapLayer->getBitmapImageAtFrame(last), toArea);
+    if (from.isNull() || to.isNull()) { return false; }
+
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    for (int frame = first + 1; frame < last; ++frame)
+    {
+        const qreal t = static_cast<qreal>(frame - first) / (last - first);
+        const QSize size(qMax(1, qRound(fromArea.width() + (toArea.width() - fromArea.width()) * t)),
+                         qMax(1, qRound(fromArea.height() + (toArea.height() - fromArea.height()) * t)));
+        const QPointF center = QRectF(fromArea).center() * (1 - t) + QRectF(toArea).center() * t;
+        QImage image;
+        int pad = 0;
+        if (shape)
+        {
+            pad = 2;
+            QColor colorA(Qt::black), colorB(Qt::black);
+            const QVector<float> a = signedDistance(from, size, pad, colorA);
+            const QVector<float> b = signedDistance(to, size, pad, colorB);
+            const int red = qRound(colorA.red() * (1 - t) + colorB.red() * t);
+            const int green = qRound(colorA.green() * (1 - t) + colorB.green() * t);
+            const int blue = qRound(colorA.blue() * (1 - t) + colorB.blue() * t);
+            image = QImage(size.width() + pad * 2, size.height() + pad * 2, QImage::Format_ARGB32_Premultiplied);
+            for (int y = 0; y < image.height(); ++y)
+            {
+                QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
+                for (int x = 0; x < image.width(); ++x)
+                {
+                    const int i = y * image.width() + x;
+                    const qreal distance = a[i] * (1 - t) + b[i] * t;
+                    line[x] = qPremultiply(qRgba(red, green, blue, qRound(255 * qBound(0.0, 0.5 - distance, 1.0))));
+                }
+            }
+        }
+        else
+        {
+            image = from.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                        .convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        }
+        const QPointF topLeft = center - QPointF(image.width(), image.height()) / 2;
+        layer->addKeyFrame(frame, new BitmapImage(topLeft.toPoint(), image));
+        mEditor->setModified(mEditor->layers()->currentLayerIndex(), frame);
+    }
+    QApplication::restoreOverrideCursor();
+    emit mEditor->framesModified();
+    mTimeLine->updateContent();
+    return true;
+}
+
 void TimeLineCells::showFrameMenu(int frame, QPoint pos)
 {
     Layer* layer = mEditor->layers()->currentLayer();
@@ -1421,7 +1590,20 @@ void TimeLineCells::showFrameMenu(int frame, QPoint pos)
             mEditor->setModified(mEditor->layers()->currentLayerIndex(), key->pos());
             mTimeLine->updateContent();
         };
-        menu.addSeparator();
+            const int next = layer->getNextKeyFramePosition(key->pos());
+        if (layer->type() == Layer::BITMAP)
+        {
+            menu.addSeparator();
+            auto tween = [this, key, next](bool shape) {
+                if (!tweenKeys(key->pos(), next, shape))
+                {
+                    QMessageBox::information(this, tr("Tween"), tr("Draw on two keyframes with empty frames between them."));
+                }
+            };
+            menu.addAction(tr("Motion Tween to Next Keyframe"), this, [tween] { tween(false); })->setEnabled(next > key->pos());
+            menu.addAction(tr("Shape Tween to Next Keyframe"), this, [tween] { tween(true); })->setEnabled(next > key->pos());
+        }
+    menu.addSeparator();
         QMenu* tags = menu.addMenu(tr("Frame Tag"));
         const QStringList names = { tr("None"), tr("Key"), tr("Breakdown"), tr("In-between") };
         for (int i = 0; i < names.size(); ++i)
@@ -1451,25 +1633,7 @@ void TimeLineCells::showLayerMenu(QPoint pos)
 {
     Layer* layer = mEditor->layers()->currentLayer();
     QMenu menu(this);
-    QMenu* blend = menu.addMenu(tr("Blend Mode"));
-    const QList<QPair<QString, int>> modes = {
-        { tr("Normal"), QPainter::CompositionMode_SourceOver },
-        { tr("Multiply"), QPainter::CompositionMode_Multiply },
-        { tr("Screen"), QPainter::CompositionMode_Screen },
-        { tr("Overlay"), QPainter::CompositionMode_Overlay },
-        { tr("Darken"), QPainter::CompositionMode_Darken },
-        { tr("Lighten"), QPainter::CompositionMode_Lighten },
-        { tr("Add"), QPainter::CompositionMode_Plus } };
-    for (const auto& mode : modes)
-    {
-        const int value = mode.second;
-        QAction* action = blend->addAction(mode.first, this, [this, layer, value] {
-            layer->setBlendMode(value);
-            emit mEditor->framesModified();
-        });
-        action->setCheckable(true);
-        action->setChecked(layer->blendMode() == value);
-    }
+    menu.addAction(tr("Layer Properties..."), this, [this, layer] { editLayerName(layer); });
     menu.addSeparator();
     menu.addAction(tr("Set Folder..."), this, [this, layer] {
         bool ok = false;

@@ -65,6 +65,7 @@ public:
     void showCameraMenu(QPoint pos);
     void showFrameMenu(int frame, QPoint pos);
     void showLayerMenu(QPoint pos);
+    bool tweenKeys(int first, int last, bool shape);
 
     // One visible row of the timeline: a layer, or the header of a folder
     struct Row { int layer; bool header; };
