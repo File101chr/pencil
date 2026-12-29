@@ -1039,6 +1039,15 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
                         currentLayer->selectAllFramesAfter(frameNumber);
                         emit mEditor->selectedFramesChanged();
                     }
+                    // Press on a drawing: select it and allow dragging right away
+                    else if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+                             && currentLayer->keyExists(frameNumber) && !currentLayer->isFrameSelected(frameNumber))
+                    {
+                        mClickSelecting = true;
+                        mCanMoveFrame = true;
+                        currentLayer->toggleFrameSelected(frameNumber, false);
+                        emit mEditor->selectedFramesChanged();
+                    }
                     // Check if we are clicking on a non selected frame
                     else if (!currentLayer->isFrameSelected(frameNumber))
                     {

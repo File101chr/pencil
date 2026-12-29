@@ -194,7 +194,12 @@ void BrushEditorWidget::initUI()
     tabs->addTab(dynTab, tr("Dynamics"));
 
     rootLayout->addWidget(tabs, 1);
-    setWidget(rootWidget);
+    // Scrollable, so the panel never forces the window to be taller than the screen
+    auto* scroll = new QScrollArea(this);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(rootWidget);
+    setWidget(scroll);
 
     // Connections
     BrushPresetManager* mgr = BrushPresetManager::instance();

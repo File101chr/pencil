@@ -292,6 +292,9 @@ void MainWindow2::createDockWidgets()
     addDockWidget(Qt::LeftDockWidgetArea, mToolBox);
     addDockWidget(Qt::LeftDockWidgetArea, mToolOptions);
     addDockWidget(Qt::LeftDockWidgetArea, mBrushEditor);
+    // Share the space with Options instead of squeezing the other panels
+    tabifyDockWidget(mToolOptions, mBrushEditor);
+    mToolOptions->raise();
     addDockWidget(Qt::LeftDockWidgetArea, mOnionSkinWidget);
     addDockWidget(Qt::BottomDockWidgetArea, mTimeLine);
     setDockNestingEnabled(true);
@@ -1174,6 +1177,9 @@ void MainWindow2::resetAndDockAllSubWidgets()
     addDockWidget(Qt::LeftDockWidgetArea, mToolBox);
     addDockWidget(Qt::LeftDockWidgetArea, mToolOptions);
     addDockWidget(Qt::LeftDockWidgetArea, mBrushEditor);
+    // Share the space with Options instead of squeezing the other panels
+    tabifyDockWidget(mToolOptions, mBrushEditor);
+    mToolOptions->raise();
     addDockWidget(Qt::LeftDockWidgetArea, mOnionSkinWidget);
     addDockWidget(Qt::BottomDockWidgetArea, mTimeLine);
 }

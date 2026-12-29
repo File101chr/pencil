@@ -88,13 +88,22 @@ void BrushTool::loadSettings()
 
     BrushPresetManager* presetMgr = BrushPresetManager::instance();
     connect(presetMgr, &BrushPresetManager::activePresetChanged, this, &BrushTool::applyPreset, Qt::UniqueConnection);
-    applyPreset(presetMgr->activePreset());
+    // Only remember the preset here: applying it would overwrite the saved width
+    mActivePreset = presetMgr->activePreset();
 }
 
 void BrushTool::applyPreset(const BrushPreset& preset)
 {
     mApplyingPreset = true;
     mActivePreset = preset;
+
+    // Presets are for bitmap brushes; vector layers keep their own settings
+    Layer* layer = mEditor ? mEditor->layers()->currentLayer() : nullptr;
+    if (layer && layer->type() == Layer::VECTOR)
+    {
+        mApplyingPreset = false;
+        return;
+    }
     setWidth(preset.width);
     setFeather(preset.feather);
     setPressureEnabled(preset.sizeByPressure);
@@ -232,7 +241,7 @@ void BrushTool::drawStroke()
         QPointF b = getCurrentPoint();
 
         qreal distance = QLineF(b, a).length();
-        int steps = qRound(distance / brushStep);
+        int steps = static_cast<int>(distance / brushStep);
         if (steps <= 0)
         {
             return;
@@ -278,7 +287,7 @@ void BrushTool::drawStroke()
                                               QPainter::CompositionMode_SourceOver);
             if (i == (steps - 1))
             {
-                mLastBrushPoint = b;
+                mLastBrushPoint = a + steps * brushStep * (b - a) / distance;
             }
         }
 
