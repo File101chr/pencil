@@ -66,6 +66,8 @@ public:
 
     BitmapImage copy();
     BitmapImage copy(QRect rectangle);
+    // Erase the pixels inside (or outside) a polygon given in canvas coordinates
+    void maskPolygon(const QPolygonF& polygon, bool keepInside);
     void paste(BitmapImage*, QPainter::CompositionMode cm = QPainter::CompositionMode_SourceOver);
     void paste(const TiledBuffer* tiledBuffer, QPainter::CompositionMode cm = QPainter::CompositionMode_SourceOver);
 

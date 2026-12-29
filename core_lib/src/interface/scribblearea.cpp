@@ -1142,6 +1142,7 @@ void ScribbleArea::prepCanvas(int frame)
     SelectionManager* sm = mEditor->select();
     mCanvasPainter.setViewTransform(vm->getView(), vm->getViewInverse());
     mCanvasPainter.setTransformedSelection(sm->mySelectionRect().toRect(), sm->selectionTransform());
+    mCanvasPainter.setSelectionLasso(sm->lasso());
 
     mCanvasPainter.setPaintSettings(object, mEditor->layers()->currentLayerIndex(), frame, &mTiledBuffer);
 }
@@ -1390,10 +1391,14 @@ void ScribbleArea::applyTransformedSelection()
             handleDrawingOnEmptyFrame();
             BitmapImage* bitmapImage = currentBitmapImage(layer);
             if (bitmapImage == nullptr) { return; }
-            BitmapImage transformedImage = bitmapImage->transformed(selectMan->mySelectionRect().toRect(), selectMan->selectionTransform(), useAA);
+            const QRect area = selectMan->mySelectionRect().toRect();
+            const QPolygonF lasso = selectMan->lasso();
+            BitmapImage source = bitmapImage->copy(area);
+            source.maskPolygon(lasso, true);
+            BitmapImage transformedImage = source.transformed(area, selectMan->selectionTransform(), useAA);
 
-
-            bitmapImage->clear(selectMan->mySelectionRect());
+            if (lasso.isEmpty()) { bitmapImage->clear(selectMan->mySelectionRect()); }
+            else { bitmapImage->maskPolygon(lasso, false); }
             bitmapImage->paste(&transformedImage, QPainter::CompositionMode_SourceOver);
         }
         else if (layer->type() == Layer::VECTOR)
@@ -1503,7 +1508,8 @@ void ScribbleArea::deleteSelection()
         {
             BitmapImage* bitmapImage = currentBitmapImage(layer);
             Q_CHECK_PTR(bitmapImage);
-            bitmapImage->clear(selectMan->mySelectionRect());
+            if (selectMan->lasso().isEmpty()) { bitmapImage->clear(selectMan->mySelectionRect()); }
+            else { bitmapImage->maskPolygon(selectMan->lasso(), false); }
         }
         mEditor->setModified(mEditor->currentLayerIndex(), mEditor->currentFrame());
     }

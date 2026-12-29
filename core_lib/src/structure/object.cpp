@@ -735,6 +735,38 @@ void Object::paintImage(QPainter& painter,int frameNumber,
         painter.setOpacity(1.0);
         painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
 
+        if (layer->type() == Layer::BITMAP && layer->clipped())
+        {
+            Layer* base = nullptr;
+            for (int i = getLayerCount() - 1, found = 0; i >= 0; --i)
+            {
+                if (getLayer(i) == layer) { found = 1; continue; }
+                if (found && getLayer(i)->type() == Layer::BITMAP && !getLayer(i)->clipped()) { base = getLayer(i); break; }
+            }
+            if (base != nullptr)
+            {
+                BitmapImage* top = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(frameNumber);
+                BitmapImage* under = static_cast<LayerBitmap*>(base)->getLastBitmapImageAtFrame(frameNumber);
+                if (top != nullptr && under != nullptr && base->visible())
+                {
+                    top->loadFile();
+                    under->loadFile();
+                    QImage clippedImage = top->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    QImage mask(clippedImage.size(), QImage::Format_ARGB32_Premultiplied);
+                    mask.fill(Qt::transparent);
+                    QPainter maskPainter(&mask);
+                    maskPainter.drawImage(under->topLeft() - top->topLeft(), *under->image());
+                    maskPainter.end();
+                    QPainter clipPainter(&clippedImage);
+                    clipPainter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+                    clipPainter.drawImage(0, 0, mask);
+                    clipPainter.end();
+                    painter.drawImage(top->topLeft(), clippedImage);
+                }
+                continue;
+            }
+        }
+
         if (layer->type() == Layer::BITMAP)
         {
 

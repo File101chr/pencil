@@ -65,6 +65,9 @@ public:
     void showCameraMenu(QPoint pos);
     void showFrameMenu(int frame, QPoint pos);
     void showLayerMenu(QPoint pos);
+    bool hasSelectionElsewhere(const Layer* layer) const;
+    void deselectAllLayers();
+    bool moveAcrossLayers(int layerDelta, int frameDelta);
     bool tweenKeys(int first, int last, bool shape);
 
     // One visible row of the timeline: a layer, or the header of a folder

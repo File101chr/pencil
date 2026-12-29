@@ -1099,3 +1099,25 @@ void BitmapImage::expandFill(bool* fillPixels, const QRect& searchBounds, const 
     delete[] manhattanPoints;
 }
 
+
+void BitmapImage::maskPolygon(const QPolygonF& polygon, bool keepInside)
+{
+    if (polygon.isEmpty() || image()->isNull()) { return; }
+
+    QPainterPath inside;
+    inside.addPolygon(polygon.translated(-mBounds.topLeft()));
+    inside.closeSubpath();
+    QPainterPath erase = inside;
+    if (keepInside)
+    {
+        QPainterPath everything;
+        everything.addRect(image()->rect());
+        erase = everything.subtracted(inside);
+    }
+
+    QPainter painter(image());
+    painter.setCompositionMode(QPainter::CompositionMode_Clear);
+    painter.fillPath(erase, Qt::black);
+    painter.end();
+    modification();
+}

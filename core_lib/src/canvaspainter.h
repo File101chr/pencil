@@ -62,6 +62,7 @@ public:
 
     void setOnionSkinOptions(const OnionSkinPainterOptions& onionSkinOptions) { mOnionSkinPainterOptions = onionSkinOptions;}
     void setOptions(const CanvasPainterOptions& p) { mOptions = p; }
+    void setSelectionLasso(const QPolygonF& lasso) { mLasso = lasso; }
     void setTransformedSelection(QRect selection, QTransform transform);
     void ignoreTransformedSelection();
 
@@ -71,6 +72,8 @@ public:
     void resetLayerCache();
 
 private:
+    QPolygonF mLasso;
+    bool paintClipMask(QPainter& painter, const Layer* layer, const QRect& blitRect);
     bool paintBlended(const QRect& blitRect);
 
     /**

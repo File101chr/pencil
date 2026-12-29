@@ -14,6 +14,7 @@ GNU General Public License for more details.
 
 */
 
+#include <QPainterPath>
 #include "canvaspainter.h"
 
 #include <QtMath>
@@ -128,7 +129,7 @@ bool CanvasPainter::paintBlended(const QRect& blitRect)
     for (int i = 0; i < mObject->getLayerCount(); ++i)
     {
         Layer* layer = mObject->getLayer(i);
-        blended = blended || (layer->visible() && layer->blendMode() != 0);
+        blended = blended || (layer->visible() && (layer->blendMode() != 0 || layer->clipped()));
     }
     if (!blended) { return false; }
 
@@ -147,6 +148,39 @@ bool CanvasPainter::paintBlended(const QRect& blitRect)
     paintCurrentFrame(painter, blitRect, current, showAll ? mObject->getLayerCount() - 1 : current);
     resetLayerCache();
     return true;
+}
+
+// Keep only what lies over the paint of the base layer
+bool CanvasPainter::paintClipMask(QPainter& painter, const Layer* layer, const QRect& blitRect)
+{
+    int index = 0;
+    while (index < mObject->getLayerCount() && mObject->getLayer(index) != layer) { ++index; }
+
+    for (int i = index - 1; i >= 0; --i)
+    {
+        Layer* base = mObject->getLayer(i);
+        if (base->type() != Layer::BITMAP || base->clipped()) { continue; }
+
+        QPixmap mask(mCanvas.size());
+        mask.setDevicePixelRatio(mCanvas.devicePixelRatioF());
+        mask.fill(Qt::transparent);
+        BitmapImage* image = static_cast<LayerBitmap*>(base)->getLastBitmapImageAtFrame(mFrameNumber);
+        if (base->visible() && image != nullptr)
+        {
+            image->loadFile();
+            QPainter maskPainter;
+            initializePainter(maskPainter, mask, blitRect);
+            maskPainter.drawImage(image->topLeft(), *image->image());
+        }
+        painter.save();
+        painter.setWorldMatrixEnabled(false);
+        painter.setOpacity(1.0);
+        painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+        painter.drawPixmap(mPointZero, mask);
+        painter.restore();
+        return true;
+    }
+    return false; // nothing below to clip to
 }
 
 void CanvasPainter::resetLayerCache()
@@ -363,6 +397,7 @@ void CanvasPainter::paintCurrentBitmapFrame(QPainter& painter, const QRect& blit
         paintTransformedSelection(currentBitmapPainter, paintedImage, mSelection);
     }
 
+    if (layer->clipped() && layer->type() == Layer::BITMAP) { paintClipMask(currentBitmapPainter, layer, blitRect); }
     painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
     painter.drawPixmap(mPointZero, mCurrentLayerPixmap);
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
@@ -421,6 +456,17 @@ void CanvasPainter::paintTransformedSelection(QPainter& painter, BitmapImage* bi
     QPainter imagePainter(&transformedPixmap);
     imagePainter.translate(-selection.topLeft());
     imagePainter.drawImage(bitmapImage->topLeft(), *bitmapImage->image());
+    QPainterPath outline;
+    if (mLasso.isEmpty()) { outline.addRect(selection); }
+    else
+    {
+        outline.addPolygon(mLasso);
+        outline.closeSubpath();
+        QPainterPath outside;
+        outside.addRect(selection.adjusted(-2, -2, 2, 2));
+        imagePainter.setCompositionMode(QPainter::CompositionMode_Clear);
+        imagePainter.fillPath(outside.subtracted(outline), Qt::black);
+    }
     imagePainter.end();
 
     painter.save();
@@ -430,7 +476,7 @@ void CanvasPainter::paintTransformedSelection(QPainter& painter, BitmapImage* bi
     // Clear the painted area to make it look like the content has been erased
     painter.save();
     painter.setCompositionMode(QPainter::CompositionMode_Clear);
-    painter.fillRect(selection, QColor(255,255,255,255));
+    painter.fillPath(outline, QColor(255,255,255,255));
     painter.restore();
 
     // Multiply the selection and view matrix to get proper rotation and scale values

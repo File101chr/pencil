@@ -274,6 +274,7 @@ qreal SelectionManager::angleFromPoint(const QPointF& point, const QPointF& anch
 void SelectionManager::setSelection(QRectF rect, bool roundPixels)
 {
     resetSelectionTransformProperties();
+    mLasso.clear();
     if (roundPixels)
     {
         rect = rect.toAlignedRect();
@@ -343,6 +344,7 @@ void SelectionManager::flipSelection(bool flipVertical)
 
 void SelectionManager::resetSelectionProperties()
 {
+    mLasso.clear();
     resetSelectionTransformProperties();
     mSelectionPolygon = QPolygonF();
     mOriginalRect = QRectF();

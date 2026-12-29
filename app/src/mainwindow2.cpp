@@ -162,6 +162,14 @@ MainWindow2::MainWindow2(QWidget* parent) :
     connect(symbolMenu->addAction(tr("Save as Symbol...")), &QAction::triggered, this, &MainWindow2::saveSymbol);
     connect(symbolMenu->addAction(tr("Insert Symbol...")), &QAction::triggered, this, &MainWindow2::insertSymbol);
 
+    QAction* lassoAction = ui->menuTools->addAction(tr("Lasso Selection"));
+    lassoAction->setCheckable(true);
+    lassoAction->setShortcut(Qt::Key_Q);
+    lassoAction->setChecked(QSettings(PENCIL2D, PENCIL2D).value("LassoSelection", false).toBool());
+    connect(lassoAction, &QAction::triggered, this, [this](bool on) {
+        QSettings(PENCIL2D, PENCIL2D).setValue("LassoSelection", on);
+        mEditor->tools()->setCurrentTool(SELECT);
+    });
     connect(ui->menuTools->addAction(tr("Distort Selection...")), &QAction::triggered, this, &MainWindow2::distortSelection);
 
     // View > Interface Scale
@@ -1930,6 +1938,8 @@ void MainWindow2::distortSelection()
     }
     const QRect area = mEditor->select()->mySelectionRect().toAlignedRect();
     BitmapImage part = target->copy(area);
+    const QPolygonF lasso = mEditor->select()->lasso();
+    part.maskPolygon(lasso, true);
     if (area.isEmpty() || part.image()->isNull()) { return; }
     const QImage source = part.image()->copy();
 
@@ -1953,7 +1963,8 @@ void MainWindow2::distortSelection()
 
     SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
     mEditor->backup(tr("Distort Selection"));
-    target->clear(area);
+    if (lasso.isEmpty()) { target->clear(area); }
+    else { target->maskPolygon(lasso, false); }
     BitmapImage pasted((area.topLeft() + view->corners().boundingRect().topLeft()).toPoint(), result);
     target->paste(&pasted);
     mEditor->setModified(mEditor->layers()->currentLayerIndex(), mEditor->currentFrame());

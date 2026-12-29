@@ -42,6 +42,9 @@ public:
     QCursor cursor() override;
 
 private:
+    QPolygonF mLassoPoints;
+    bool mDrawingLasso = false;
+    void drawLassoPreview();
 
     void pointerPressEvent(PointerEvent*) override;
     void pointerReleaseEvent(PointerEvent*) override;

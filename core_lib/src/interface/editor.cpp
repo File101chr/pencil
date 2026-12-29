@@ -196,7 +196,16 @@ void Editor::copy()
         clipboards()->copySelectedFrames(currentLayer);
     } else if (currentLayer->type() == Layer::BITMAP) {
         BitmapImage* bitmapImage = static_cast<BitmapImage*>(currentLayer->getLastKeyFrameAtPosition(currentFrame()));
-        clipboards()->copyBitmapImage(bitmapImage, select()->mySelectionRect());
+        if (select()->lasso().isEmpty())
+        {
+            clipboards()->copyBitmapImage(bitmapImage, select()->mySelectionRect());
+        }
+        else
+        {
+            BitmapImage part = bitmapImage->copy(select()->mySelectionRect().toRect());
+            part.maskPolygon(select()->lasso(), true);
+            clipboards()->copyBitmapImage(&part, select()->mySelectionRect());
+        }
     } else if (currentLayer->type() == Layer::VECTOR) {
         VectorImage* vectorImage = static_cast<VectorImage*>(currentLayer->getLastKeyFrameAtPosition(currentFrame()));
         clipboards()->copyVectorImage(vectorImage);

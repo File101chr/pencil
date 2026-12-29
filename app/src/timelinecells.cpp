@@ -36,6 +36,7 @@ GNU General Public License for more details.
 
 #include "camerapropertiesdialog.h"
 #include "editor.h"
+#include "scribblearea.h"
 #include "keyframe.h"
 #include "layermanager.h"
 #include "viewmanager.h"
@@ -710,7 +711,7 @@ void TimeLineCells::paintLabel(QPainter& painter, const Layer* layer,
     {
         painter.setPen(palette.color(QPalette::Text));
     }
-    painter.drawText(QPoint(67 + indent, y + (2 * height) / 3), layer->name());
+    painter.drawText(QPoint(67 + indent, y + (2 * height) / 3), (layer->clipped() ? QString(QChar(0x21B3)) + " " : QString()) + layer->name());
 }
 
 void TimeLineCells::paintSelection(QPainter& painter, int x, int y, int width, int height) const
@@ -1019,12 +1020,21 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
                 {
                     int previousLayerNumber = mEditor->layers()->currentLayerIndex();
 
+                    // A plain click elsewhere drops every selection; Ctrl+click or
+                    // pressing on a selected frame keeps the other layers' frames
+                    if (!(event->modifiers() & Qt::ControlModifier)
+                        && !mEditor->object()->getLayer(layerNumber)->isFrameSelected(frameNumber))
+                    {
+                        deselectAllLayers();
+                    }
                     if (previousLayerNumber != layerNumber)
                     {
-                        Layer *previousLayer = mEditor->object()->getLayer(previousLayerNumber);
-                        previousLayer->deselectAll();
-                        emit mEditor->selectedFramesChanged();
+                        // Changing layer clears the previous one's selection, so put it back
+                        Layer* previousLayer = mEditor->object()->getLayer(previousLayerNumber);
+                        const QList<int> kept = previousLayer->selectedKeyFramesPositions();
                         mEditor->layers()->setCurrentLayer(layerNumber);
+                        for (int position : kept) { previousLayer->setFrameSelected(position, true); }
+                        emit mEditor->selectedFramesChanged();
                     }
 
                     Layer *currentLayer = mEditor->object()->getLayer(layerNumber);
@@ -1166,7 +1176,8 @@ void TimeLineCells::mouseMoveEvent(QMouseEvent* event)
                     {
                         Layer *currentLayer = mEditor->object()->getLayer(mStartLayerNumber);
                         const int dragThreshold = qMax(4, QApplication::startDragDistance() / 2);
-                        const bool passedDragThreshold = std::abs(event->pos().x() - mMousePressX) >= dragThreshold;
+                        const bool passedDragThreshold = std::abs(event->pos().x() - mMousePressX) >= dragThreshold
+                            || std::abs(event->pos().y() - mStartY) >= mLayerHeight / 2;
 
                         // Check if the frame we clicked was selected
                         if (mCanMoveFrame && !currentLayer->locked() && (mMovingFrames || passedDragThreshold)) {
@@ -1213,7 +1224,11 @@ void TimeLineCells::mouseReleaseEvent(QMouseEvent* event)
             int posUnderCursor = getFrameNumber(mMousePressX);
             int offset = frameNumber - posUnderCursor;
 
-            if (currentLayer->canMoveSelectedFramesToOffset(offset)) {
+            const int layerDelta = layerNumber == -1 ? 0 : layerNumber - mCurrentLayerNumber;
+            if (layerDelta != 0 || hasSelectionElsewhere(currentLayer)) {
+                moveAcrossLayers(layerDelta, offset);
+            }
+            else if (currentLayer->canMoveSelectedFramesToOffset(offset)) {
                 SAVESTATE_ID saveStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MOVE);
                 UserSaveState userState;
                 userState.moveFramesState = MoveFramesSaveState(offset, currentLayer->selectedKeyFramesPositions());
@@ -1384,6 +1399,7 @@ void TimeLineCells::editLayerName(Layer* layer) const
     {
         layer->setBlendMode(blend->currentData().toInt());
         emit mEditor->framesModified();
+        mEditor->getScribbleArea()->onLayerChanged();
     }
     const QString name = nameEdit->text().remove(regex);
     if (name.isEmpty()) { return; }
@@ -1643,6 +1659,17 @@ void TimeLineCells::showLayerMenu(QPoint pos)
     Layer* layer = mEditor->layers()->currentLayer();
     QMenu menu(this);
     menu.addAction(tr("Layer Properties..."), this, [this, layer] { editLayerName(layer); });
+    if (layer->type() == Layer::BITMAP)
+    {
+        QAction* clip = menu.addAction(tr("Clip to Layer Below"), this, [this, layer] {
+            layer->setClipped(!layer->clipped());
+            emit mEditor->framesModified();
+            mEditor->getScribbleArea()->onLayerChanged(); // repaint now
+            mTimeLine->updateContent();
+        });
+        clip->setCheckable(true);
+        clip->setChecked(layer->clipped());
+    }
     menu.addSeparator();
     menu.addAction(tr("Set Folder..."), this, [this, layer] {
         bool ok = false;
@@ -1715,4 +1742,78 @@ void TimeLineCells::clickHeader(int layerIndex, int x)
         mTimeLine->updateLayerView();
     }
     mTimeLine->updateContent();
+}
+
+void TimeLineCells::deselectAllLayers()
+{
+    for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+    {
+        mEditor->object()->getLayer(i)->deselectAll();
+    }
+    emit mEditor->selectedFramesChanged();
+}
+
+bool TimeLineCells::hasSelectionElsewhere(const Layer* layer) const
+{
+    for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+    {
+        const Layer* other = mEditor->object()->getLayer(i);
+        if (other != layer && !other->selectedKeyFramesPositions().isEmpty()) { return true; }
+    }
+    return false;
+}
+
+// Move the selected frames of every layer by the same number of layers and frames
+bool TimeLineCells::moveAcrossLayers(int layerDelta, int frameDelta)
+{
+    struct Move { Layer* from; Layer* to; int position; KeyFrame* frame; };
+    QList<Move> moves;
+    Object* object = mEditor->object();
+    for (int i = 0; i < object->getLayerCount(); ++i)
+    {
+        Layer* layer = object->getLayer(i);
+        for (int position : layer->selectedKeyFramesPositions())
+        {
+            const int target = i + layerDelta;
+            if (target < 0 || target >= object->getLayerCount() || position + frameDelta < 1) { return false; }
+            Layer* to = object->getLayer(target);
+            const bool drawing = layer->type() == Layer::BITMAP || layer->type() == Layer::VECTOR;
+            if (!drawing || to->type() != layer->type() || layer->locked() || to->locked()) { return false; }
+            moves << Move{ layer, to, position, nullptr };
+        }
+    }
+    // Never overwrite a frame that is staying where it is
+    for (const Move& move : moves)
+    {
+        const int position = move.position + frameDelta;
+        bool leaving = false;
+        for (const Move& other : moves) { leaving = leaving || (other.from == move.to && other.position == position); }
+        if (move.to->keyExists(position) && !leaving) { return false; }
+    }
+
+    for (Move& move : moves)
+    {
+        KeyFrame* frame = move.from->getKeyFrameAt(move.position);
+        if (move.from->type() == Layer::BITMAP) { static_cast<BitmapImage*>(frame)->loadFile(); }
+        move.frame = move.from->takeKeyFrame(move.position);
+        // Force it to be written again under its new layer and position
+        move.frame->setFileName("");
+        move.frame->modification();
+    }
+    for (const Move& move : moves)
+    {
+        const int position = move.position + frameDelta;
+        move.to->addKeyFrame(position, move.frame);
+        move.to->setFrameSelected(position, true);
+    }
+    for (const Move& move : moves)
+    {
+        if (move.from->keyFrameCount() == 0) { move.from->addNewKeyFrameAt(1); }
+    }
+
+    if (!moves.isEmpty()) { mEditor->layers()->setCurrentLayer(object->getLayerCount() > 0 ? mCurrentLayerNumber + layerDelta : 0); }
+    mEditor->layers()->notifyAnimationLengthChanged();
+    emit mEditor->framesModified();
+    mTimeLine->updateContent();
+    return true;
 }

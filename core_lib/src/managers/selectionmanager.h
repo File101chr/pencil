@@ -95,6 +95,11 @@ public:
      */
     void resetSelectionTransformProperties();
 
+    // Lasso outline in untransformed canvas coordinates; empty for a box selection
+    QPolygonF lasso() const { return mLasso; }
+    void setLasso(const QPolygonF& lasso) { mLasso = lasso; }
+    QPolygonF mLasso;
+
     void resetSelectionProperties();
     void deleteSelection();
 

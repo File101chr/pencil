@@ -704,6 +704,7 @@ QDomElement Layer::createBaseDomElement(QDomDocument& doc) const
     layerTag.setAttribute("folder", mFolder);
     layerTag.setAttribute("color", mColor);
     layerTag.setAttribute("locked", mLocked);
+    layerTag.setAttribute("clipped", mClipped);
     layerTag.setAttribute("collapsed", mCollapsed);
     return layerTag;
 }
@@ -721,5 +722,16 @@ void Layer::loadBaseDomElement(const QDomElement& elem)
     setFolder(elem.attribute("folder"));
     setColor(elem.attribute("color"));
     setLocked(elem.attribute("locked", "0").toInt());
+    setClipped(elem.attribute("clipped", "0").toInt());
     setCollapsed(elem.attribute("collapsed", "0").toInt());
+}
+
+KeyFrame* Layer::takeKeyFrame(int position)
+{
+    if (!keyExists(position)) { return nullptr; }
+    KeyFrame* frame = getKeyFrameAt(position);
+    removeFromSelectionList(position);
+    mKeyFrames.erase(position);
+    markFrameAsDirty(position);
+    return frame;
 }

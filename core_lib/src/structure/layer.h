@@ -70,6 +70,10 @@ public:
     QString color() const { return mColor; }
     void setColor(const QString& color) { mColor = color; }
 
+    // Show this layer only where the first non-clipped layer below has paint
+    bool clipped() const { return mClipped; }
+    void setClipped(bool clipped) { mClipped = clipped; }
+
     int blendMode() const { return mBlendMode; }
     void setBlendMode(int mode) { mBlendMode = mode; }
 
@@ -119,6 +123,8 @@ public:
      */
     virtual bool addKeyFrame(int position, KeyFrame* pKeyFrame);
     virtual bool removeKeyFrame(int position);
+    // Remove a keyframe without deleting it, so that it can move to another layer
+    KeyFrame* takeKeyFrame(int position);
     virtual void replaceKeyFrame(const KeyFrame* pKeyFrame) = 0;
 
     bool swapKeyFrames(int position1, int position2);
@@ -200,6 +206,7 @@ private:
     QString mFolder;
     QString mColor;
     bool mLocked = false;
+    bool mClipped = false;
     bool mCollapsed = false;
     bool       mVisible = true;
     QString    mName;

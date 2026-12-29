@@ -14,6 +14,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
 */
+#include "pencildef.h"
+#include "viewmanager.h"
+#include <QPainterPath>
 #include "selecttool.h"
 #include <QSettings>
 #include "pointerevent.h"
@@ -119,6 +122,21 @@ void SelectTool::pointerPressEvent(PointerEvent* event)
     if (event->button() != Qt::LeftButton) { return; }
     auto selectMan = mEditor->select();
 
+    // Lasso: draw a free outline instead of a box
+    if (currentLayer->type() == Layer::BITMAP && QSettings(PENCIL2D, PENCIL2D).value("LassoSelection", false).toBool())
+    {
+        if (selectMan->somethingSelected())
+        {
+            const SAVESTATE_ID state = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
+            mScribbleArea->applyTransformedSelection();
+            mEditor->undoRedo()->record(state, typeName());
+            mEditor->deselectAll();
+        }
+        mLassoPoints = QPolygonF() << event->canvasPos();
+        mDrawingLasso = true;
+        return;
+    }
+
     mUndoStateId = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
 
     mPressPoint = event->canvasPos();
@@ -140,6 +158,13 @@ void SelectTool::pointerMoveEvent(PointerEvent* event)
     if (currentLayer == nullptr) { return; }
     if (!currentLayer->isPaintable()) { return; }
     auto selectMan = mEditor->select();
+
+    if (mDrawingLasso)
+    {
+        mLassoPoints << event->canvasPos();
+        drawLassoPreview();
+        return;
+    }
 
     QPointF canvasPos = event->canvasPos();
 
@@ -172,6 +197,22 @@ void SelectTool::pointerReleaseEvent(PointerEvent* event)
     Layer* currentLayer = mEditor->layers()->currentLayer();
     if (currentLayer == nullptr) return;
     if (event->button() != Qt::LeftButton) return;
+
+    if (mDrawingLasso)
+    {
+        mDrawingLasso = false;
+        mScribbleArea->clearDrawingBuffer();
+        const QRectF bounds = mLassoPoints.boundingRect();
+        if (mLassoPoints.size() > 2 && bounds.width() > 2 && bounds.height() > 2)
+        {
+            mEditor->select()->setSelection(bounds);
+            mEditor->select()->setLasso(mLassoPoints);
+            // Ready to drag right away
+            mEditor->tools()->setCurrentTool(MOVE);
+        }
+        mScribbleArea->updateFrame();
+        return;
+    }
 
     QPointF canvasPos = event->canvasPos();
     if (currentLayer->type() == Layer::BITMAP) {
@@ -315,4 +356,13 @@ bool SelectTool::keyPressEvent(QKeyEvent* event)
 QPointF SelectTool::offsetFromPressPos(const QPointF& pos)
 {
     return pos - mPressPoint;
+}
+
+void SelectTool::drawLassoPreview()
+{
+    QPainterPath path;
+    path.addPolygon(mLassoPoints);
+    QPen pen(QColor(61, 127, 180), 1.5 / qMax(0.01, qAbs(mEditor->view()->scaling())));
+    mScribbleArea->clearDrawingBuffer();
+    mScribbleArea->drawPolyline(path, pen, true);
 }
