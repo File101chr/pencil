@@ -70,7 +70,7 @@ void StrokeTool::loadSettings()
     info[StrokeToolProperties::FEATHER_ENABLED] = false;
     info[StrokeToolProperties::PRESSURE_ENABLED] = false;
     info[StrokeToolProperties::INVISIBILITY_ENABLED] = false;
-    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::STRONG, StabilizationLevel::STRONG };
+    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::MAXIMUM, StabilizationLevel::STRONG };
     info[StrokeToolProperties::ANTI_ALIASING_ENABLED] = false;
     info[StrokeToolProperties::FILLCONTOUR_ENABLED] = false;
 

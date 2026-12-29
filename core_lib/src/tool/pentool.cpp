@@ -52,7 +52,7 @@ void PenTool::loadSettings()
     info[StrokeToolProperties::WIDTH_VALUE] = { WIDTH_MIN, WIDTH_MAX, 12.0 };
     info[StrokeToolProperties::PRESSURE_ENABLED] = true;
     info[StrokeToolProperties::ANTI_ALIASING_ENABLED] = true;
-    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::STRONG, StabilizationLevel::STRONG };
+    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::MAXIMUM, StabilizationLevel::STRONG };
 
     toolProperties().insertProperties(info);
     toolProperties().loadFrom(typeName(), pencilSettings);

@@ -54,7 +54,7 @@ void PencilTool::loadSettings()
     info[StrokeToolProperties::FEATHER_VALUE] = { FEATHER_MIN, FEATHER_MAX, 50.0 };
     info[StrokeToolProperties::PRESSURE_ENABLED] = true;
     info[StrokeToolProperties::FEATHER_ENABLED] = false;
-    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::STRONG, StabilizationLevel::STRONG };
+    info[StrokeToolProperties::STABILIZATION_VALUE] = { StabilizationLevel::NONE, StabilizationLevel::MAXIMUM, StabilizationLevel::STRONG };
     info[StrokeToolProperties::FILLCONTOUR_ENABLED] = false;
 
     toolProperties().insertProperties(info);

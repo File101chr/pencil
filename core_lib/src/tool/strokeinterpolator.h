@@ -78,6 +78,7 @@ private:
     bool    mTabletInUse = false;
     float   mTabletPressure = 1.f;
     int     mStabilizerLevel = 0;
+    QPointF mLazyPos;
 };
 
 #endif // STROKEINTERPOLATOR_H

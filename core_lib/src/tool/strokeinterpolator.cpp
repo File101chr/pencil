@@ -59,6 +59,8 @@ void StrokeInterpolator::pointerPressEvent(PointerEvent* event)
     }
 
     mLastPixel = mCurrentPixel = event->viewportPos();
+    mLazyPos = event->viewportPos();
+    mLastInterpolated = event->viewportPos();
 
     mStrokeStarted = true;
     setPressure(event->pressure());
@@ -130,8 +132,15 @@ void StrokeInterpolator::smoothMousePos(QPointF pos)
 
         strokeQueue.push_back(smoothPos);
     }
-    else if (mStabilizerLevel == StabilizationLevel::STRONG)
+    else if (mStabilizerLevel >= StabilizationLevel::STRONG)
     {
+        if (mStabilizerLevel > StabilizationLevel::STRONG)
+        {
+            const qreal follow = mStabilizerLevel == StabilizationLevel::VERY_STRONG ? 0.3
+                               : mStabilizerLevel == StabilizationLevel::EXTREME ? 0.15 : 0.07;
+            mLazyPos += (pos - mLazyPos) * follow;
+            pos = mLazyPos;
+        }
         smoothPos = QPointF((pos.x() + mLastInterpolated.x()) / 2.0, (pos.y() + mLastInterpolated.y()) / 2.0);
 
         mLastInterpolated = mCurrentPixel;
@@ -161,7 +170,7 @@ QPointF StrokeInterpolator::interpolateStart(QPointF firstPoint)
 
         mLastPixel = firstPoint;
     }
-    else if (mStabilizerLevel == StabilizationLevel::STRONG)
+    else if (mStabilizerLevel >= StabilizationLevel::STRONG)
     {
         // Clear queue
         strokeQueue.clear();
@@ -223,7 +232,7 @@ QList<QPointF> StrokeInterpolator::interpolateStroke()
         result = tangentInpolOp(result);
 
     }
-    else if (mStabilizerLevel == StabilizationLevel::STRONG)
+    else if (mStabilizerLevel >= StabilizationLevel::STRONG)
     {
         qreal x = 0;
         qreal y = 0;
@@ -334,7 +343,7 @@ void StrokeInterpolator::interpolateEnd()
 {
     // Stop timer
     timer.stop();
-    if (mStabilizerLevel == StabilizationLevel::STRONG)
+    if (mStabilizerLevel >= StabilizationLevel::STRONG)
     {
         if (!strokeQueue.isEmpty())
         {

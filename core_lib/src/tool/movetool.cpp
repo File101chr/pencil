@@ -26,6 +26,7 @@ GNU General Public License for more details.
 #include "toolmanager.h"
 #include "strokeinterpolator.h"
 #include "selectionmanager.h"
+#include "viewmanager.h"
 #include "overlaymanager.h"
 #include "undoredomanager.h"
 #include "scribblearea.h"
@@ -224,9 +225,12 @@ void MoveTool::beginInteraction(const QPointF& pos, Qt::KeyboardModifiers keyMod
         mEditor->backup(typeName());
     }
 
+    const bool onKnob = layer->type() == Layer::BITMAP
+        && selectMan->onRotationHandle(pos, mEditor->view()->getView());
+
     if (keyMod != Qt::ShiftModifier)
     {
-        if (selectMan->isOutsideSelectionArea(pos))
+        if (!onKnob && selectMan->isOutsideSelectionArea(pos))
         {
             applyTransformation();
             mEditor->deselectAll();
@@ -240,6 +244,8 @@ void MoveTool::beginInteraction(const QPointF& pos, Qt::KeyboardModifiers keyMod
             selectMan->setMoveMode(MoveMode::ROTATION);
         }
     }
+
+    if (onKnob) { selectMan->setMoveMode(MoveMode::ROTATION); }
 
     if (layer->type() == Layer::VECTOR)
     {
