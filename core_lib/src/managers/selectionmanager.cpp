@@ -14,6 +14,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
 */
+#include <QLineF>
 #include "selectionmanager.h"
 #include "editor.h"
 
@@ -349,3 +350,15 @@ void SelectionManager::resetSelectionProperties()
     emit selectionChanged();
 }
 
+
+// Same position as the knob drawn by SelectionPainter (screen coordinates)
+bool SelectionManager::onRotationHandle(const QPointF& canvasPos, const QTransform& view) const
+{
+    if (mySelectionRect().isEmpty()) { return false; }
+    const QPolygonF corners = (selectionTransform() * view).map(QPolygonF(mySelectionRect()));
+    const QPointF top = (corners[0] + corners[1]) / 2;
+    const QLineF up((corners[2] + corners[3]) / 2, top);
+    if (up.length() <= 1) { return false; }
+    const QPointF knob = top + (up.p2() - up.p1()) * (25 / up.length());
+    return QLineF(knob, view.map(canvasPos)).length() <= 10;
+}

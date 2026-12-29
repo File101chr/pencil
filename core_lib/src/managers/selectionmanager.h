@@ -98,6 +98,7 @@ public:
     void resetSelectionProperties();
     void deleteSelection();
 
+    bool onRotationHandle(const QPointF& canvasPos, const QTransform& view) const;
     bool isOutsideSelectionArea(const QPointF& point) const;
 
     qreal selectionTolerance() const;
