@@ -69,7 +69,11 @@ enum StabilizationLevel
 {
     NONE,
     SIMPLE,
-    STRONG
+    STRONG,
+    // STRONG plus a "lazy brush" that trails further and further behind the pointer
+    VERY_STRONG,
+    EXTREME,
+    MAXIMUM
 };
 
 enum TimecodeTextLevel
