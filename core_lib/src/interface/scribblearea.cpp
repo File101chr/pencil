@@ -653,6 +653,12 @@ void ScribbleArea::pointerPressEvent(PointerEvent* event)
     if ((currentTool()->type() != HAND || isCameraLayer) && (event->button() != Qt::RightButton) && (event->button() != Qt::MiddleButton || isCameraLayer))
     {
         Layer* layer = mEditor->layers()->currentLayer();
+        if (currentTool()->type() == SELECT && layer->type() == Layer::BITMAP && !layer->locked()
+            && mEditor->select()->somethingSelected()
+            && mEditor->select()->onRotationHandle(event->canvasPos(), mEditor->view()->getView()))
+        {
+            mEditor->tools()->setCurrentTool(MOVE);
+        }
         if (layer->locked() && currentTool()->type() != EYEDROPPER)
         {
             event->ignore();
