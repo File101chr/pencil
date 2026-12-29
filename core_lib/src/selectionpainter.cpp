@@ -14,6 +14,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 GNU General Public License for more details.
 
 */
+#include <QLineF>
 #include "selectionpainter.h"
 
 #include "object.h"
@@ -74,6 +75,20 @@ void SelectionPainter::paint(QPainter& painter,
                                            projectedSelectionPolygon[3].y() - radius,
                                            HANDLE_WIDTH, HANDLE_WIDTH);
     painter.drawRect(bottomLeftCorner);
+
+    // Rotation handle above the top edge, as in FireAlpaca
+    if (layer->type() == Layer::BITMAP)
+    {
+        const QPointF top = (projectedSelectionPolygon[0] + projectedSelectionPolygon[1]) / 2;
+        const QLineF up((projectedSelectionPolygon[2] + projectedSelectionPolygon[3]) / 2, top);
+        if (up.length() > 1)
+        {
+            const QPointF knob = top + (up.p2() - up.p1()) * (25 / up.length());
+            painter.drawLine(top, knob);
+            painter.setBrush(Qt::white);
+            painter.drawEllipse(knob, 6, 6);
+        }
+    }
 
     if (toolProperties.showSelectionInfoEnabled()) {
         paintSelectionInfo(painter, transform, tParams.viewTransform, tParams.originalSelectionRectF, projectedSelectionPolygon);
