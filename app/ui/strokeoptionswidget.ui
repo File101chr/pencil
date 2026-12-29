@@ -139,6 +139,21 @@
          <string comment="Stabilizer option">Strong</string>
         </property>
        </item>
+      <item>
+        <property name="text">
+         <string comment="Stabilizer option">Very strong</string>
+        </property>
+       </item>
+      <item>
+        <property name="text">
+         <string comment="Stabilizer option">Extreme</string>
+        </property>
+       </item>
+      <item>
+        <property name="text">
+         <string comment="Stabilizer option">Maximum</string>
+        </property>
+       </item>
       </widget>
      </item>
     </layout>
