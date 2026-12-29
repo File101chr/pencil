@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #define BRUSHTOOL_H
 
 #include "stroketool.h"
+#include "brushpreset.h"
 #include <QColor>
 
 class Layer;
@@ -46,6 +47,9 @@ public:
     void paintVectorStroke(Layer* layer);
     void paintAt(QPointF point);
 
+public slots:
+    void applyPreset(const BrushPreset& preset);
+
 protected:
     QPointF mLastBrushPoint;
     QPointF mMouseDownPoint;
@@ -54,6 +58,8 @@ protected:
     qreal mOpacity = 1.0;
 
     StrokeToolProperties mSettings;
+    BrushPreset mActivePreset;
+    bool mApplyingPreset = false;
 };
 
 #endif // BRUSHTOOL_H

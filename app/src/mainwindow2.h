@@ -34,6 +34,7 @@ class TimeLine;
 class ToolBoxDockWidget;
 class PreferencesDialog;
 class PreviewWidget;
+class BrushEditorWidget;
 class ColorBox;
 class ColorInspector;
 class RecentFileMenu;
@@ -168,6 +169,7 @@ private:
     ColorBox*             mColorBox = nullptr;
     ColorPaletteWidget*   mColorPalette = nullptr;
     ToolOptionWidget*     mToolOptions = nullptr;
+    BrushEditorWidget*    mBrushEditor = nullptr;
     ToolBoxDockWidget*        mToolBox = nullptr;
     RecentFileMenu*       mRecentFileMenu = nullptr;
     PreferencesDialog*    mPrefDialog = nullptr;

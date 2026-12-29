@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #include <QTimer>
 
 #include "basetool.h"
+#include "brushpreset.h"
 #include "transformtool.h"
 #include "pointerevent.h"
 #include "beziercurve.h"
@@ -1204,6 +1205,22 @@ void ScribbleArea::drawBrush(QPointF thePoint, qreal brushWidth, qreal mOffset, 
         brush = QBrush(fillColor, Qt::SolidPattern);
     }
     mTiledBuffer.drawBrush(thePoint, brushWidth, Qt::NoPen, brush, compMode, useAA);
+}
+
+void ScribbleArea::drawBrushPresetDab(QPointF thePoint,
+                                      qreal brushWidth,
+                                      qreal opacity,
+                                      qreal angleDeg,
+                                      const BrushPreset& preset,
+                                      QColor fillColor,
+                                      QPainter::CompositionMode compMode)
+{
+    const QImage dab = preset.renderDabImage(fillColor, brushWidth, opacity, angleDeg);
+    const QRect bounds(qRound(thePoint.x() - dab.width() * 0.5),
+                       qRound(thePoint.y() - dab.height() * 0.5),
+                       dab.width(),
+                       dab.height());
+    mTiledBuffer.drawImage(dab, bounds, compMode, preset.antiAliasing);
 }
 
 void ScribbleArea::drawPolyline(QPainterPath path, QPen pen, bool useAA, QBrush brush)

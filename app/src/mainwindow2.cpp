@@ -76,6 +76,7 @@ GNU General Public License for more details.
 #include "undoredocommand.h"
 
 // app headers
+#include "brusheditorwidget.h"
 #include "colorbox.h"
 #include "colorinspector.h"
 #include "colorpalettewidget.h"
@@ -253,6 +254,9 @@ void MainWindow2::createDockWidgets()
     mToolOptions = new ToolOptionWidget(this);
     mToolOptions->setObjectName("ToolOption");
 
+    mBrushEditor = new BrushEditorWidget(this);
+    mBrushEditor->setObjectName("BrushEditor");
+
     mToolBox = new ToolBoxDockWidget(this);
     mToolBox->setObjectName("ToolBox");
 
@@ -263,6 +267,7 @@ void MainWindow2::createDockWidgets()
         << mColorPalette
         << mOnionSkinWidget
         << mToolOptions
+        << mBrushEditor
         << mToolBox;
 
     mStartIcon = QIcon(":icons/controls/play.png");
@@ -286,6 +291,7 @@ void MainWindow2::createDockWidgets()
     addDockWidget(Qt::RightDockWidgetArea, mColorPalette);
     addDockWidget(Qt::LeftDockWidgetArea, mToolBox);
     addDockWidget(Qt::LeftDockWidgetArea, mToolOptions);
+    addDockWidget(Qt::LeftDockWidgetArea, mBrushEditor);
     addDockWidget(Qt::LeftDockWidgetArea, mOnionSkinWidget);
     addDockWidget(Qt::BottomDockWidgetArea, mTimeLine);
     setDockNestingEnabled(true);
@@ -532,6 +538,7 @@ void MainWindow2::createMenus()
     {
         mToolBox->toggleViewAction(),
         mToolOptions->toggleViewAction(),
+        mBrushEditor->toggleViewAction(),
         mColorBox->toggleViewAction(),
         mColorPalette->toggleViewAction(),
         mTimeLine->toggleViewAction(),
@@ -1166,6 +1173,7 @@ void MainWindow2::resetAndDockAllSubWidgets()
     addDockWidget(Qt::RightDockWidgetArea, mColorPalette);
     addDockWidget(Qt::LeftDockWidgetArea, mToolBox);
     addDockWidget(Qt::LeftDockWidgetArea, mToolOptions);
+    addDockWidget(Qt::LeftDockWidgetArea, mBrushEditor);
     addDockWidget(Qt::LeftDockWidgetArea, mOnionSkinWidget);
     addDockWidget(Qt::BottomDockWidgetArea, mTimeLine);
 }

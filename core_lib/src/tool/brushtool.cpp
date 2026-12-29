@@ -16,12 +16,14 @@ GNU General Public License for more details.
 */
 
 #include "brushtool.h"
+#include "brushpresetmanager.h"
 
 #include <cmath>
 #include <QSettings>
 #include <QPixmap>
 #include <QPainter>
 #include <QColor>
+#include <QRandomGenerator>
 
 #include "beziercurve.h"
 #include "vectorimage.h"
@@ -83,6 +85,20 @@ void BrushTool::loadSettings()
 
     mQuickSizingProperties.insert(Qt::ShiftModifier, StrokeToolProperties::WIDTH_VALUE);
     mQuickSizingProperties.insert(Qt::ControlModifier, StrokeToolProperties::FEATHER_VALUE);
+
+    BrushPresetManager* presetMgr = BrushPresetManager::instance();
+    connect(presetMgr, &BrushPresetManager::activePresetChanged, this, &BrushTool::applyPreset, Qt::UniqueConnection);
+    applyPreset(presetMgr->activePreset());
+}
+
+void BrushTool::applyPreset(const BrushPreset& preset)
+{
+    mApplyingPreset = true;
+    mActivePreset = preset;
+    setWidth(preset.width);
+    setFeather(preset.feather);
+    setPressureEnabled(preset.sizeByPressure);
+    mApplyingPreset = false;
 }
 
 QCursor BrushTool::cursor()
@@ -163,21 +179,28 @@ void BrushTool::pointerReleaseEvent(PointerEvent *event)
 // draw a single paint dab at the given location
 void BrushTool::paintAt(QPointF point)
 {
-    //qDebug() << "Made a single dab at " << point;
     Layer* layer = mEditor->layers()->currentLayer();
     if (layer->type() == Layer::BITMAP)
     {
-        qreal pressure = (mSettings.pressureEnabled()) ? mCurrentPressure : 1.0;
-        qreal opacity = (mSettings.pressureEnabled()) ? (mCurrentPressure * 0.5) : 1.0;
-        qreal brushWidth = mSettings.width() * pressure;
+        BrushPreset dabPreset = mActivePreset;
+        dabPreset.feather = mSettings.feather();
+
+        const bool useSizePressure = mSettings.pressureEnabled();
+        const qreal minFactor = qBound(0.0, dabPreset.minSizePercent / 100.0, 1.0);
+        const qreal sizePressure = useSizePressure ? (minFactor + (1.0 - minFactor) * mCurrentPressure) : 1.0;
+        const qreal brushWidth = qMax(1.0, mSettings.width() * sizePressure);
         mCurrentWidth = brushWidth;
-        mScribbleArea->drawBrush(point,
-                                 brushWidth,
-                                 mSettings.feather(),
-                                 mEditor->color()->frontColor(),
-                                 QPainter::CompositionMode_SourceOver,
-                                 opacity,
-                                 true);
+
+        const qreal baseOp = qBound(0.01, dabPreset.opacity / 100.0, 1.0);
+        const qreal opacity = baseOp * (dabPreset.opacityByPressure ? mCurrentPressure : 1.0);
+
+        mScribbleArea->drawBrushPresetDab(point,
+                                          brushWidth,
+                                          opacity,
+                                          dabPreset.angle,
+                                          dabPreset,
+                                          mEditor->color()->frontColor(),
+                                          QPainter::CompositionMode_SourceOver);
     }
 }
 
@@ -190,34 +213,72 @@ void BrushTool::drawStroke()
 
     if (layer->type() == Layer::BITMAP)
     {
-        qreal pressure = (mSettings.pressureEnabled()) ? mCurrentPressure : 1.0;
-        qreal opacity = (mSettings.pressureEnabled()) ? (mCurrentPressure * 0.5) : 1.0;
-        qreal brushWidth = mSettings.width() * pressure;
+        BrushPreset dabPreset = mActivePreset;
+        dabPreset.feather = mSettings.feather();
+
+        const bool useSizePressure = mSettings.pressureEnabled();
+        const qreal minFactor = qBound(0.0, dabPreset.minSizePercent / 100.0, 1.0);
+        const qreal sizePressure = useSizePressure ? (minFactor + (1.0 - minFactor) * mCurrentPressure) : 1.0;
+        const qreal brushWidth = qMax(1.0, mSettings.width() * sizePressure);
         mCurrentWidth = brushWidth;
 
-        qreal brushStep = (0.5 * brushWidth);
-        brushStep = qMax(1.0, brushStep);
+        const qreal baseOp = qBound(0.01, dabPreset.opacity / 100.0, 1.0);
+        const qreal opacity = baseOp * (dabPreset.opacityByPressure ? mCurrentPressure : 1.0);
+
+        const qreal spacingRatio = qBound(0.01, dabPreset.spacing / 100.0, 2.0);
+        const qreal brushStep = qMax(1.0, brushWidth * spacingRatio);
 
         QPointF a = mLastBrushPoint;
         QPointF b = getCurrentPoint();
 
-        qreal distance = 4 * QLineF(b, a).length();
+        qreal distance = QLineF(b, a).length();
         int steps = qRound(distance / brushStep);
+        if (steps <= 0)
+        {
+            return;
+        }
+
+        const qreal strokeAngle = std::atan2(b.y() - a.y(), b.x() - a.x()) * 180.0 / M_PI;
+        auto* rng = QRandomGenerator::global();
 
         for (int i = 0; i < steps; i++)
         {
-            QPointF point = mLastBrushPoint + (i + 1) * brushStep * (getCurrentPoint() - mLastBrushPoint) / distance;
+            QPointF point = a + (i + 1) * brushStep * (b - a) / distance;
 
-            mScribbleArea->drawBrush(point,
-                                     brushWidth,
-                                     mSettings.feather(),
-                                     mEditor->color()->frontColor(),
-                                     QPainter::CompositionMode_SourceOver,
-                                     opacity,
-                                     true);
+            if (dabPreset.scatter > 0.0)
+            {
+                const qreal maxOffset = brushWidth * (dabPreset.scatter / 100.0) * 0.5;
+                point.rx() += (rng->generateDouble() * 2.0 - 1.0) * maxOffset;
+                point.ry() += (rng->generateDouble() * 2.0 - 1.0) * maxOffset;
+            }
+
+            qreal dabWidth = brushWidth;
+            if (dabPreset.sizeJitter > 0.0)
+            {
+                const qreal jitter = 1.0 - (dabPreset.sizeJitter / 100.0) * rng->generateDouble() * 0.7;
+                dabWidth = qMax(1.0, brushWidth * jitter);
+            }
+
+            qreal dabAngle = dabPreset.angle;
+            if (dabPreset.rotateToStroke)
+            {
+                dabAngle += strokeAngle;
+            }
+            if (dabPreset.angleJitter > 0.0)
+            {
+                dabAngle += (rng->generateDouble() * 2.0 - 1.0) * 180.0 * (dabPreset.angleJitter / 100.0);
+            }
+
+            mScribbleArea->drawBrushPresetDab(point,
+                                              dabWidth,
+                                              opacity,
+                                              dabAngle,
+                                              dabPreset,
+                                              mEditor->color()->frontColor(),
+                                              QPainter::CompositionMode_SourceOver);
             if (i == (steps - 1))
             {
-                mLastBrushPoint = getCurrentPoint();
+                mLastBrushPoint = b;
             }
         }
 

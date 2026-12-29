@@ -61,6 +61,8 @@ set(CORE_LIB_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/structure/pegbaraligner.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/structure/soundclip.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/basetool.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushpreset.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushpresetmanager.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushtool.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/buckettool.h
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/cameratool.h
@@ -157,6 +159,8 @@ set(CORE_LIB_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/structure/pegbaraligner.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/structure/soundclip.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/basetool.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushpreset.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushpresetmanager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/brushtool.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/buckettool.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/core_lib/src/tool/cameratool.cpp

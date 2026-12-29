@@ -18,6 +18,7 @@ set(APP_HEADERS
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/cameraoptionswidget.h
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/camerapropertiesdialog.h
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/checkupdatesdialog.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/src/brusheditorwidget.h
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorbox.h
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorinspector.h
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorpalettewidget.h
@@ -76,6 +77,7 @@ set(APP_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/cameraoptionswidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/camerapropertiesdialog.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/checkupdatesdialog.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/app/src/brusheditorwidget.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorbox.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorinspector.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/app/src/colorpalettewidget.cpp

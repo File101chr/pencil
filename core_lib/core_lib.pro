@@ -75,6 +75,8 @@ HEADERS +=  \
     src/structure/objectdata.h \
     src/structure/filemanager.h \
     src/tool/basetool.h \
+    src/tool/brushpreset.h \
+    src/tool/brushpresetmanager.h \
     src/tool/brushtool.h \
     src/tool/buckettool.h \
     src/tool/cameratool.h \
@@ -168,6 +170,8 @@ SOURCES +=  src/graphics/bitmap/bitmapimage.cpp \
     src/structure/objectdata.cpp \
     src/structure/filemanager.cpp \
     src/tool/basetool.cpp \
+    src/tool/brushpreset.cpp \
+    src/tool/brushpresetmanager.cpp \
     src/tool/brushtool.cpp \
     src/tool/buckettool.cpp \
     src/tool/cameratool.cpp \

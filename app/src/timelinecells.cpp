@@ -1039,15 +1039,6 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
                         currentLayer->selectAllFramesAfter(frameNumber);
                         emit mEditor->selectedFramesChanged();
                     }
-                    // Press on a drawing: select it and allow dragging right away
-                    else if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
-                             && currentLayer->keyExists(frameNumber) && !currentLayer->isFrameSelected(frameNumber))
-                    {
-                        mClickSelecting = true;
-                        mCanMoveFrame = true;
-                        currentLayer->toggleFrameSelected(frameNumber, false);
-                        emit mEditor->selectedFramesChanged();
-                    }
                     // Check if we are clicking on a non selected frame
                     else if (!currentLayer->isFrameSelected(frameNumber))
                     {
@@ -1165,14 +1156,16 @@ void TimeLineCells::mouseMoveEvent(QMouseEvent* event)
                     if (mStartLayerNumber != -1 && mStartLayerNumber < mEditor->object()->getLayerCount())
                     {
                         Layer *currentLayer = mEditor->object()->getLayer(mStartLayerNumber);
+                        const int dragThreshold = qMax(4, QApplication::startDragDistance() / 2);
+                        const bool passedDragThreshold = std::abs(event->pos().x() - mMousePressX) >= dragThreshold;
 
                         // Check if the frame we clicked was selected
-                        if (mCanMoveFrame && !currentLayer->locked()) {
+                        if (mCanMoveFrame && !currentLayer->locked() && (mMovingFrames || passedDragThreshold)) {
 
                             // If it is the case, we move the selected frames in the layer
                             mMovingFrames = true;
                         }
-                        else if (mCanBoxSelect)
+                        else if (mCanBoxSelect && (mBoxSelecting || passedDragThreshold))
                         {
                             // Otherwise, we do a box select
                             mBoxSelecting = true;
@@ -1233,6 +1226,13 @@ void TimeLineCells::mouseReleaseEvent(QMouseEvent* event)
             currentLayer->toggleFrameSelected(frameNumber, multipleSelection);
             emit mEditor->selectedFramesChanged();
             updateContent();
+        }
+
+        if (!mTimeLine->scrubbing && !mMovingFrames && !mBoxSelecting
+            && event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier
+            && frameNumber > 0)
+        {
+            mEditor->scrubTo(frameNumber);
         }
     }
     if (mType == TIMELINE_CELL_TYPE::Layers && !mScrollingVertically && layerNumber != mStartLayerNumber && mStartLayerNumber != -1 && layerNumber != -1)

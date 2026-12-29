@@ -117,6 +117,7 @@ HEADERS += \
     src/toolspage.h \
     src/titlebarwidget.h \
     src/basedockwidget.h \
+    src/brusheditorwidget.h \
     src/colorbox.h \
     src/colorinspector.h \
     src/colorpalettewidget.h \
@@ -175,6 +176,7 @@ SOURCES += \
     src/toolspage.cpp \
     src/titlebarwidget.cpp \
     src/basedockwidget.cpp \
+    src/brusheditorwidget.cpp \
     src/colorbox.cpp \
     src/colorinspector.cpp \
     src/colorpalettewidget.cpp \
