@@ -53,6 +53,7 @@ private:
     void applyTransformation();
     void updateSettings(const SETTING setting);
 
+    void selectObjectAt(const QPointF& pos, Layer* layer);
     void beginInteraction(const QPointF& pos, Qt::KeyboardModifiers keyMod, Layer* layer);
     void createVectorSelection(const QPointF& pos, Qt::KeyboardModifiers keyMod, Layer* layer);
     void transformSelection(const QPointF& pos, Qt::KeyboardModifiers keyMod);
