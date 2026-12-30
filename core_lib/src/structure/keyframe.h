@@ -44,6 +44,8 @@ public:
     // Animator's frame tag: 0 none, 1 key, 2 breakdown, 3 in-between
     int tag() const { return mTag; }
     void setTag(int tag) { mTag = tag; }
+    QString symbol() const { return mSymbol; }
+    void setSymbol(const QString& symbol) { mSymbol = symbol; }
     QString note() const { return mNote; }
     void setNote(const QString& note) { mNote = note; }
 
@@ -76,6 +78,7 @@ private:
     int mLength = 1;
     int mTag = 0;
     QString mNote;
+    QString mSymbol;
     bool mIsModified = true;
     QString mAttachedFileName;
 

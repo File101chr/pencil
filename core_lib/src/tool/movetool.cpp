@@ -26,6 +26,8 @@ GNU General Public License for more details.
 #include "toolmanager.h"
 #include "strokeinterpolator.h"
 #include "selectionmanager.h"
+#include "bitmapimage.h"
+#include "layerbitmap.h"
 #include "viewmanager.h"
 #include "overlaymanager.h"
 #include "undoredomanager.h"
@@ -110,6 +112,13 @@ void MoveTool::pointerPressEvent(PointerEvent* event)
     Layer* currentLayer = currentPaintableLayer();
     if (currentLayer == nullptr) return;
 
+    // Click straight on a drawing to pick it up, no selection box needed
+    if (currentLayer->type() == Layer::BITMAP && event->modifiers() == Qt::NoModifier
+        && !mEditor->overlays()->anyOverlayEnabled())
+    {
+        selectObjectAt(event->canvasPos(), currentLayer);
+    }
+
     if (mEditor->select()->somethingSelected())
     {
         beginInteraction(event->canvasPos(), event->modifiers(), currentLayer);
@@ -185,6 +194,84 @@ void MoveTool::pointerReleaseEvent(PointerEvent*)
 
     mScribbleArea->updateToolCursor();
     emit mEditor->frameModified(mEditor->currentFrame());
+}
+
+// Select the bounding box of the connected strokes under the pointer
+void MoveTool::selectObjectAt(const QPointF& pos, Layer* layer)
+{
+    auto selectMan = mEditor->select();
+    if (selectMan->somethingSelected()
+        && (!selectMan->isOutsideSelectionArea(pos) || selectMan->onRotationHandle(pos, mEditor->view()->getView())))
+    {
+        return; // the click is meant for the current selection
+    }
+
+    BitmapImage* bitmap = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(mEditor->currentFrame());
+    if (bitmap == nullptr) { return; }
+    const QImage image = bitmap->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (image.isNull()) { return; }
+
+    const int w = image.width(), h = image.height();
+    auto painted = [&image, w, h](int x, int y) {
+        return x >= 0 && y >= 0 && x < w && y < h
+            && qAlpha(reinterpret_cast<const QRgb*>(image.constScanLine(y))[x]) > 20;
+    };
+
+    // Thin lines are hard to hit, so look a few screen pixels around the click
+    const QPoint click = pos.toPoint() - bitmap->topLeft();
+    const int reach = qMax(2, qRound(6 / qMax(0.01, qAbs(mEditor->view()->scaling()))));
+    QPoint seed;
+    int best = reach * reach + 1;
+    for (int dy = -reach; dy <= reach; ++dy)
+    {
+        for (int dx = -reach; dx <= reach; ++dx)
+        {
+            if (dx * dx + dy * dy < best && painted(click.x() + dx, click.y() + dy))
+            {
+                best = dx * dx + dy * dy;
+                seed = click + QPoint(dx, dy);
+            }
+        }
+    }
+    if (best > reach * reach) { return; }
+
+    // Flood fill over painted pixels, jumping gaps of up to 2 pixels
+    QVector<bool> seen(w * h, false);
+    QVector<QPoint> pending { seed };
+    seen[seed.y() * w + seed.x()] = true;
+    QRect found(seed, seed);
+    while (!pending.isEmpty())
+    {
+        const QPoint p = pending.takeLast();
+        found |= QRect(p, p);
+        for (int dy = -2; dy <= 2; ++dy)
+        {
+            for (int dx = -2; dx <= 2; ++dx)
+            {
+                const int x = p.x() + dx, y = p.y() + dy;
+                if (painted(x, y) && !seen[y * w + x])
+                {
+                    seen[y * w + x] = true;
+                    pending << QPoint(x, y);
+                }
+            }
+        }
+    }
+
+    // Canvas position, taken now: committing the previous object can move the image's origin
+    const QRectF target = QRectF(found.translated(bitmap->topLeft()).adjusted(-1, -1, 1, 1));
+
+    if (selectMan->somethingSelected())
+    {
+        // Commit the previous object before picking the new one
+        const SAVESTATE_ID state = mEditor->undoRedo()->createState(UndoRedoRecordType::KEYFRAME_MODIFY);
+        mEditor->backup(typeName());
+        applyTransformation();
+        mEditor->undoRedo()->record(state, typeName());
+        mEditor->deselectAll();
+    }
+    selectMan->setSelection(target);
+    selectMan->setMoveMode(MoveMode::MIDDLE);
 }
 
 void MoveTool::transformSelection(const QPointF& pos, Qt::KeyboardModifiers keyMod)

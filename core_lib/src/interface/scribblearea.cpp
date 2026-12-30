@@ -925,6 +925,13 @@ void ScribbleArea::paintEvent(QPaintEvent* event)
         mCameraPainter.paintCached(event->rect());
     }
 
+    if (!mLassoPreview.isEmpty())
+    {
+        QPainter outline(this);
+        outline.setPen(QPen(QColor(61, 127, 180), 2, Qt::DashLine));
+        outline.drawPolyline(mEditor->view()->getView().map(mLassoPreview));
+    }
+
     if (currentTool()->type() == MOVE)
     {
         Layer* layer = mEditor->layers()->currentLayer();

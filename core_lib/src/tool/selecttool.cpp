@@ -19,6 +19,7 @@ GNU General Public License for more details.
 #include <QPainterPath>
 #include "selecttool.h"
 #include <QSettings>
+#include <QLineF>
 #include "pointerevent.h"
 #include "vectorimage.h"
 #include "editor.h"
@@ -161,8 +162,12 @@ void SelectTool::pointerMoveEvent(PointerEvent* event)
 
     if (mDrawingLasso)
     {
-        mLassoPoints << event->canvasPos();
-        drawLassoPreview();
+        // Skip points closer than 3 screen pixels to the last one
+        if (QLineF(mLassoPoints.last(), event->canvasPos()).length() * qAbs(mEditor->view()->scaling()) >= 3)
+        {
+            mLassoPoints << event->canvasPos();
+            drawLassoPreview();
+        }
         return;
     }
 
@@ -201,7 +206,7 @@ void SelectTool::pointerReleaseEvent(PointerEvent* event)
     if (mDrawingLasso)
     {
         mDrawingLasso = false;
-        mScribbleArea->clearDrawingBuffer();
+        mScribbleArea->setLassoPreview(QPolygonF());
         const QRectF bounds = mLassoPoints.boundingRect();
         if (mLassoPoints.size() > 2 && bounds.width() > 2 && bounds.height() > 2)
         {
@@ -360,9 +365,5 @@ QPointF SelectTool::offsetFromPressPos(const QPointF& pos)
 
 void SelectTool::drawLassoPreview()
 {
-    QPainterPath path;
-    path.addPolygon(mLassoPoints);
-    QPen pen(QColor(61, 127, 180), 1.5 / qMax(0.01, qAbs(mEditor->view()->scaling())));
-    mScribbleArea->clearDrawingBuffer();
-    mScribbleArea->drawPolyline(path, pen, true);
+    mScribbleArea->setLassoPreview(mLassoPoints);
 }

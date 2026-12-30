@@ -121,10 +121,18 @@ private slots:
     void updateLayerMenu();
     void autoSaveTimeout();
 private:
+    class QDockWidget* mLibrary = nullptr;
+    class QListWidget* mLibraryList = nullptr;
     void showTweenDialog();
     void distortSelection();
     bool createTween(int frames, int dx, int dy, int scalePercent, int degrees, bool ease);
     void saveSymbol();
+    void createLibrary();
+    void refreshLibrary();
+    QString selectedSymbol() const;
+    bool convertToSymbol(const QString& name);
+    bool placeInstance(const QString& name);
+    int updateInstances(const QString& name);
     void insertSymbol();
     void stampSymbol(const QImage& image);
     void newObject();

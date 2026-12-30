@@ -16,6 +16,11 @@ GNU General Public License for more details.
 
 */
 
+#include <QScrollArea>
+#include <functional>
+#include <QDockWidget>
+#include <QPushButton>
+#include <QShortcut>
 #include "mainwindow2.h"
 #include "ui_mainwindow2.h"
 
@@ -41,6 +46,8 @@ GNU General Public License for more details.
 
 // core_lib headers
 #include <QDialog>
+#include <QTimer>
+#include <QPainter>
 #include <QPainter>
 #include <QMouseEvent>
 #include <QDialogButtonBox>
@@ -124,6 +131,13 @@ namespace {
 
 
 
+static QString symbolFolder()
+{
+    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/symbols";
+    QDir().mkpath(path);
+    return path;
+}
+
 MainWindow2::MainWindow2(QWidget* parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow2)
@@ -160,6 +174,8 @@ MainWindow2::MainWindow2(QWidget* parent) :
     connect(ui->menuAnimation->addAction(tr("Create Motion Tween...")), &QAction::triggered, this, &MainWindow2::showTweenDialog);
     QMenu* symbolMenu = ui->menuTools->addMenu(tr("Symbols"));
     connect(symbolMenu->addAction(tr("Save as Symbol...")), &QAction::triggered, this, &MainWindow2::saveSymbol);
+    createLibrary();
+    symbolMenu->addAction(mLibrary->toggleViewAction());
     connect(symbolMenu->addAction(tr("Insert Symbol...")), &QAction::triggered, this, &MainWindow2::insertSymbol);
 
     QAction* lassoAction = ui->menuTools->addAction(tr("Lasso Selection"));
@@ -208,6 +224,7 @@ MainWindow2::MainWindow2(QWidget* parent) :
     mCommands->setCore(mEditor);
 
     createDockWidgets();
+    tabifyDockWidget(mColorPalette, mLibrary); // a tab, so it adds no height
     createMenus();
     createToolbars();
     setupKeyboardShortcuts();
@@ -1182,6 +1199,7 @@ void MainWindow2::resetAndDockAllSubWidgets()
     addDockWidget(Qt::RightDockWidgetArea, mColorBox);
     addDockWidget(Qt::RightDockWidgetArea, mColorInspector);
     addDockWidget(Qt::RightDockWidgetArea, mColorPalette);
+    tabifyDockWidget(mColorPalette, mLibrary);
     addDockWidget(Qt::LeftDockWidgetArea, mToolBox);
     addDockWidget(Qt::LeftDockWidgetArea, mToolOptions);
     addDockWidget(Qt::LeftDockWidgetArea, mBrushEditor);
@@ -1973,12 +1991,6 @@ void MainWindow2::distortSelection()
     ui->scribbleArea->updateFrame();
 }
 
-static QString symbolFolder()
-{
-    const QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/symbols";
-    QDir().mkpath(path);
-    return path;
-}
 
 void MainWindow2::showTweenDialog()
 {
@@ -2122,4 +2134,195 @@ void MainWindow2::stampSymbol(const QImage& image)
     mEditor->setModified(mEditor->layers()->currentLayerIndex(), mEditor->currentFrame());
     mEditor->undoRedo()->record(saveStateId, tr("Insert Symbol"));
     ui->scribbleArea->updateFrame();
+}
+
+// Flash-like library: each keyframe can be an instance linked to a symbol
+void MainWindow2::createLibrary()
+{
+    mLibrary = new QDockWidget(tr("Library"), this);
+    mLibrary->setObjectName("SymbolLibrary");
+    mLibrary->toggleViewAction()->setShortcut(Qt::Key_F11);
+
+    QWidget* content = new QWidget(mLibrary);
+    QVBoxLayout* box = new QVBoxLayout(content);
+    box->setContentsMargins(4, 4, 4, 4);
+    mLibraryList = new QListWidget(content);
+    mLibraryList->setIconSize(QSize(48, 48));
+    mLibraryList->setMinimumHeight(80);
+    box->addWidget(mLibraryList);
+
+    auto button = [&](const QString& text, const QString& tip, std::function<void()> action) {
+        QPushButton* b = new QPushButton(text, content);
+        b->setToolTip(tip);
+        connect(b, &QPushButton::clicked, this, action);
+        box->addWidget(b);
+    };
+    auto convert = [this] {
+        QString name = QInputDialog::getText(this, tr("Convert to Symbol"), tr("Name:"));
+        name = name.remove(QRegularExpression("[\\\\/:*?\"<>|]")).trimmed();
+        if (name.isEmpty()) { return; }
+        if (QFile::exists(symbolFolder() + "/" + name + ".png")
+            && QMessageBox::question(this, tr("Symbols"), tr("Replace the existing symbol?")) != QMessageBox::Yes) { return; }
+        if (!convertToSymbol(name))
+        {
+            QMessageBox::information(this, tr("Symbols"), tr("Draw something on a bitmap layer first."));
+        }
+    };
+    button(tr("Convert to Symbol (F8)"), tr("Make the current drawing an instance of a new symbol"), convert);
+    button(tr("Place Instance"), tr("Put a linked copy on the current frame"), [this] { placeInstance(selectedSymbol()); });
+    button(tr("Update Instances"), tr("Use the current drawing as the symbol and update every instance"), [this] {
+        Layer* layer = mEditor->layers()->currentLayer();
+        KeyFrame* key = layer->getLastKeyFrameAtPosition(mEditor->currentFrame());
+        if (key == nullptr || key->symbol().isEmpty())
+        {
+            QMessageBox::information(this, tr("Symbols"), tr("Go to a frame that holds an instance."));
+            return;
+        }
+        const QString name = key->symbol();
+        const int count = updateInstances(name);
+        QMessageBox::information(this, tr("Symbols"), tr("%1: %2 other instance(s) updated.").arg(name).arg(count));
+    });
+    button(tr("Break Apart"), tr("Unlink the current drawing from its symbol"), [this] {
+        Layer* layer = mEditor->layers()->currentLayer();
+        KeyFrame* key = layer->getLastKeyFrameAtPosition(mEditor->currentFrame());
+        if (key != nullptr)
+        {
+            key->setSymbol(QString());
+            mEditor->setModified(mEditor->layers()->currentLayerIndex(), key->pos());
+        }
+    });
+
+    QShortcut* f8 = new QShortcut(QKeySequence(Qt::Key_F8), this);
+    connect(f8, &QShortcut::activated, this, convert);
+    connect(mLibraryList, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { placeInstance(item->text()); });
+
+    QScrollArea* scroll = new QScrollArea(mLibrary);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidget(content);
+    mLibrary->setWidget(scroll);
+    addDockWidget(Qt::RightDockWidgetArea, mLibrary);
+    mLibrary->hide();
+    refreshLibrary();
+}
+
+void MainWindow2::refreshLibrary()
+{
+    mLibraryList->clear();
+    const QDir folder(symbolFolder());
+    for (const QString& file : folder.entryList({ "*.png" }, QDir::Files, QDir::Name))
+    {
+        // Read the pixels now: the file is rewritten when a symbol is updated
+        new QListWidgetItem(QIcon(QPixmap::fromImage(QImage(folder.filePath(file)))), file.chopped(4), mLibraryList);
+    }
+}
+
+QString MainWindow2::selectedSymbol() const
+{
+    return mLibraryList->currentItem() ? mLibraryList->currentItem()->text() : QString();
+}
+
+// The visible part of a drawing, with its position on the canvas
+static BitmapImage trimmedDrawing(BitmapImage* source)
+{
+    const QImage image = source->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    QRect used;
+    for (int y = 0; y < image.height(); ++y)
+    {
+        const QRgb* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+        {
+            if (qAlpha(line[x]) != 0) { used |= QRect(x, y, 1, 1); }
+        }
+    }
+    if (used.isNull()) { return BitmapImage(); }
+    return BitmapImage(source->topLeft() + used.topLeft(), image.copy(used));
+}
+
+bool MainWindow2::convertToSymbol(const QString& name)
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->type() != Layer::BITMAP || layer->locked()) { return false; }
+    BitmapImage* source = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(mEditor->currentFrame());
+    if (source == nullptr || source->image()->isNull()) { return false; }
+
+    BitmapImage drawing = trimmedDrawing(source);
+    if (drawing.image()->isNull() || !drawing.image()->save(symbolFolder() + "/" + name + ".png")) { return false; }
+
+    source->setSymbol(name);
+    mEditor->setModified(mEditor->layers()->currentLayerIndex(), source->pos());
+    refreshLibrary();
+    mLibrary->show();
+    mLibrary->raise();
+    return true;
+}
+
+bool MainWindow2::placeInstance(const QString& name)
+{
+    const QImage symbol(symbolFolder() + "/" + name + ".png");
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (name.isEmpty() || symbol.isNull() || layer->locked()) { return false; }
+
+    // An instance fills a whole keyframe, so a busy frame gets a layer of its own
+    const int frame = mEditor->currentFrame();
+    BitmapImage* there = layer->type() == Layer::BITMAP
+        ? static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(frame) : nullptr;
+    const bool empty = there != nullptr && (there->image()->isNull() || trimmedDrawing(there).image()->isNull());
+    if (!empty)
+    {
+        mEditor->layers()->createBitmapLayer(name);
+        layer = mEditor->layers()->currentLayer();
+    }
+    if (!layer->keyExists(frame)) { layer->addNewKeyFrameAt(frame); }
+    BitmapImage* target = static_cast<LayerBitmap*>(layer)->getBitmapImageAtFrame(frame);
+
+    const QPointF center = mEditor->view()->mapScreenToCanvas(QPointF(ui->scribbleArea->rect().center()));
+    BitmapImage stamp((center - QPointF(symbol.width(), symbol.height()) / 2).toPoint(),
+                      symbol.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+    target->paste(&stamp);
+    target->setSymbol(name);
+    mEditor->setModified(mEditor->layers()->currentLayerIndex(), frame);
+    emit mEditor->framesModified();
+    emit mEditor->updateTimeLine();
+    ui->scribbleArea->onLayerChanged();
+    return true;
+}
+
+// The current instance becomes the symbol; the others keep their position (centre)
+int MainWindow2::updateInstances(const QString& name)
+{
+    Layer* current = mEditor->layers()->currentLayer();
+    BitmapImage* source = static_cast<LayerBitmap*>(current)->getLastBitmapImageAtFrame(mEditor->currentFrame());
+    if (source == nullptr) { return 0; }
+    BitmapImage drawing = trimmedDrawing(source);
+    if (drawing.image()->isNull() || !drawing.image()->save(symbolFolder() + "/" + name + ".png")) { return 0; }
+    const QImage symbol = *drawing.image();
+
+    int count = 0;
+    for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+    {
+        Layer* layer = mEditor->object()->getLayer(i);
+        if (layer->type() != Layer::BITMAP || layer->locked()) { continue; }
+        QList<KeyFrame*> instances;
+        layer->foreachKeyFrame([&](KeyFrame* key) {
+            if (key->symbol() == name && key != source) { instances << key; }
+        });
+        for (KeyFrame* key : instances)
+        {
+            BitmapImage* image = static_cast<BitmapImage*>(key);
+            image->loadFile();
+            BitmapImage old = trimmedDrawing(image);
+            if (old.image()->isNull()) { continue; }
+            const QPointF center = QRectF(old.bounds()).center();
+            BitmapImage stamp((center - QPointF(symbol.width(), symbol.height()) / 2).toPoint(), symbol);
+            image->clear();
+            image->paste(&stamp);
+            mEditor->setModified(i, key->pos());
+            ++count;
+        }
+    }
+    refreshLibrary();
+    emit mEditor->framesModified();
+    ui->scribbleArea->onLayerChanged();
+    return count;
 }

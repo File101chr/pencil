@@ -28,6 +28,7 @@ KeyFrame::KeyFrame(const KeyFrame& k2)
     mLength = k2.mLength;
     mTag = k2.mTag;
     mNote = k2.mNote;
+    mSymbol = k2.mSymbol;
     mIsModified = k2.mIsModified;
     mAttachedFileName = k2.mAttachedFileName;
     // intentionally not copying event listeners
@@ -52,6 +53,7 @@ KeyFrame& KeyFrame::operator=(const KeyFrame& k2)
 	mLength = k2.mLength;
 	mTag = k2.mTag;
 	mNote = k2.mNote;
+	mSymbol = k2.mSymbol;
 	mIsModified = k2.mIsModified;
 	mAttachedFileName = k2.mAttachedFileName;
     // intentionally not copying event listeners

@@ -1112,7 +1112,8 @@ void BitmapImage::maskPolygon(const QPolygonF& polygon, bool keepInside)
     {
         QPainterPath everything;
         everything.addRect(image()->rect());
-        erase = everything.subtracted(inside);
+        everything.addPath(inside); // odd-even rule: everything but the polygon
+        erase = everything;
     }
 
     QPainter painter(image());

@@ -465,7 +465,8 @@ void CanvasPainter::paintTransformedSelection(QPainter& painter, BitmapImage* bi
         QPainterPath outside;
         outside.addRect(selection.adjusted(-2, -2, 2, 2));
         imagePainter.setCompositionMode(QPainter::CompositionMode_Clear);
-        imagePainter.fillPath(outside.subtracted(outline), Qt::black);
+        outside.addPath(outline); // odd-even rule leaves the lasso itself untouched
+        imagePainter.fillPath(outside, Qt::black);
     }
     imagePainter.end();
 

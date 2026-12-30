@@ -193,6 +193,7 @@ QDomElement LayerBitmap::createDomElement(QDomDocument& doc) const
         imageTag.setAttribute("opacity", pImg->getOpacity());
         imageTag.setAttribute("tag", pKeyFrame->tag());
         imageTag.setAttribute("note", pKeyFrame->note());
+        imageTag.setAttribute("symbol", pKeyFrame->symbol());
         layerElem.appendChild(imageTag);
 
         if (!pKeyFrame->fileName().isEmpty()) {
@@ -225,6 +226,7 @@ void LayerBitmap::loadDomElement(const QDomElement& element, QString dataDirPath
                 {
                     key->setTag(imageElement.attribute("tag", "0").toInt());
                     key->setNote(imageElement.attribute("note"));
+                    key->setSymbol(imageElement.attribute("symbol"));
                 }
             }
 

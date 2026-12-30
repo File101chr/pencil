@@ -79,6 +79,8 @@ public:
     /** Update frame.
      * calls update() behind the scene and update cache if necessary */
     void updateFrame();
+    // Outline drawn on top of the canvas while a lasso is being traced
+    void setLassoPreview(const QPolygonF& outline) { mLassoPreview = outline; update(); }
 
     /** Frame scrubbed, invalidate relevant cache */
     void onScrubbed(int frameNumber);
@@ -182,6 +184,7 @@ public:
 
     TiledBuffer mTiledBuffer;
 private:
+    QPolygonF mLassoPreview;
 
     /** Invalidate the layer pixmap and camera painter caches.
      * Call this in most situations where the layer rendering order is affected.
