@@ -36,6 +36,7 @@ GNU General Public License for more details.
 
 #include "camerapropertiesdialog.h"
 #include "editor.h"
+#include "selectionmanager.h"
 #include "scribblearea.h"
 #include "keyframe.h"
 #include "layermanager.h"
@@ -1609,6 +1610,35 @@ void TimeLineCells::showFrameMenu(int frame, QPoint pos)
     QAction* remove = menu.addAction(tr("Delete Keyframe"), this, [this] { emit mTimeLine->removeKeyClick(); });
     remove->setEnabled(hasKey);
 
+    menu.addSeparator();
+    // These act on the selected frames; a right click on an unselected one picks it
+    auto pick = [this, layer, frame] {
+        // Drop a drawing selection, so the copy takes frames (deselectAll would drop those too)
+        if (mEditor->select()->somethingSelected())
+        {
+            mEditor->getScribbleArea()->applyTransformedSelection();
+            mEditor->select()->resetSelectionProperties();
+        }
+        if (!layer->isFrameSelected(frame))
+        {
+            deselectAllLayers();
+            layer->setFrameSelected(frame, true);
+        }
+    };
+    const bool canPick = hasKey || layer->hasAnySelectedFrames();
+    menu.addAction(tr("Copy Frames"), this, [this, pick] { pick(); mEditor->copy(); })->setEnabled(canPick);
+    menu.addAction(tr("Cut Frames"), this, [this, pick] {
+        pick();
+        mEditor->copyAndCut();
+        mTimeLine->updateContent();
+    })->setEnabled(canPick);
+    menu.addAction(tr("Paste"), this, [this] {
+        mEditor->paste();
+        mTimeLine->updateContent();
+    })->setEnabled(mEditor->canPaste());
+    menu.addAction(tr("Reverse Selected Frames"), this, [this] { reverseSelectedFrames(); })
+        ->setEnabled(layer->selectedKeyFramesPositions().size() > 1);
+
     if (key != nullptr)
     {
         auto changed = [this, key] {
@@ -1816,4 +1846,36 @@ bool TimeLineCells::moveAcrossLayers(int layerDelta, int frameDelta)
     emit mEditor->framesModified();
     mTimeLine->updateContent();
     return true;
+}
+
+// Put the drawings of the selected keyframes in the opposite order (as Flash's Reverse Frames)
+void TimeLineCells::reverseSelectedFrames()
+{
+    Layer* layer = mEditor->layers()->currentLayer();
+    if (layer->locked() || (layer->type() != Layer::BITMAP && layer->type() != Layer::VECTOR)) { return; }
+
+    QList<int> positions = layer->selectedKeyFramesPositions();
+    std::sort(positions.begin(), positions.end());
+    if (positions.size() < 2) { return; }
+
+    QList<KeyFrame*> frames;
+    for (int position : positions)
+    {
+        if (layer->type() == Layer::BITMAP)
+        {
+            static_cast<BitmapImage*>(layer->getKeyFrameAt(position))->loadFile();
+        }
+        KeyFrame* frame = layer->takeKeyFrame(position);
+        frame->setFileName(""); // written again under its new position
+        frame->modification();
+        frames << frame;
+    }
+    for (int i = 0; i < positions.size(); ++i)
+    {
+        layer->addKeyFrame(positions[i], frames[positions.size() - 1 - i]);
+        layer->setFrameSelected(positions[i], true);
+    }
+    emit mEditor->framesModified();
+    mEditor->getScribbleArea()->onLayerChanged();
+    mTimeLine->updateContent();
 }

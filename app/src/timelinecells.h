@@ -67,6 +67,7 @@ public:
     void showLayerMenu(QPoint pos);
     bool hasSelectionElsewhere(const Layer* layer) const;
     void deselectAllLayers();
+    void reverseSelectedFrames();
     bool moveAcrossLayers(int layerDelta, int frameDelta);
     bool tweenKeys(int first, int last, bool shape);
 

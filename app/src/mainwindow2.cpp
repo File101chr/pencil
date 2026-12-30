@@ -16,6 +16,7 @@ GNU General Public License for more details.
 
 */
 
+#include <QHoverEvent>
 #include <QScrollArea>
 #include <functional>
 #include <QDockWidget>
@@ -1144,6 +1145,7 @@ void MainWindow2::importAnimatedImage()
 
 void MainWindow2::lockWidgets(bool shouldLock)
 {
+    mWindowsLocked = shouldLock;
     QDockWidget::DockWidgetFeatures feat = shouldLock
         ? QDockWidget::NoDockWidgetFeatures
         : (QDockWidget::DockWidgetFeature::DockWidgetClosable |
@@ -1710,6 +1712,16 @@ bool MainWindow2::event(QEvent* event)
 {
     if(event->type() == QEvent::WindowActivate) {
         emit windowActivated();
+    }
+
+    // With windows locked, the separators between panels can't be dragged.
+    // They belong to the main window itself: no child widget lies under them.
+    if (mWindowsLocked
+        && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::HoverMove))
+    {
+        const QPoint pos = event->type() == QEvent::HoverMove
+            ? static_cast<QHoverEvent*>(event)->pos() : static_cast<QMouseEvent*>(event)->pos();
+        if (childAt(pos) == nullptr) { return true; }
     }
     return QMainWindow::event(event);
 }

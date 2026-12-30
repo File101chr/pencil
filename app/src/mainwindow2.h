@@ -95,6 +95,7 @@ public:
     void importAnimatedImage();
 
     void lockWidgets(bool shouldLock);
+    bool mWindowsLocked = false;
 
     void setOpacity(int opacity);
     void preferences();
