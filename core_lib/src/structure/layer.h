@@ -74,6 +74,10 @@ public:
     bool clipped() const { return mClipped; }
     void setClipped(bool clipped) { mClipped = clipped; }
 
+    // A mask layer isn't drawn: its paint hides that area of the layer right below
+    bool isMask() const { return mMask; }
+    void setMask(bool mask) { mMask = mask; }
+
     int blendMode() const { return mBlendMode; }
     void setBlendMode(int mode) { mBlendMode = mode; }
 
@@ -207,6 +211,7 @@ private:
     QString mColor;
     bool mLocked = false;
     bool mClipped = false;
+    bool mMask = false;
     bool mCollapsed = false;
     bool       mVisible = true;
     QString    mName;

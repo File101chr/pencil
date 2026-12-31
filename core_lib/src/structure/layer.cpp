@@ -705,6 +705,7 @@ QDomElement Layer::createBaseDomElement(QDomDocument& doc) const
     layerTag.setAttribute("color", mColor);
     layerTag.setAttribute("locked", mLocked);
     layerTag.setAttribute("clipped", mClipped);
+    layerTag.setAttribute("mask", mMask);
     layerTag.setAttribute("collapsed", mCollapsed);
     return layerTag;
 }
@@ -723,6 +724,7 @@ void Layer::loadBaseDomElement(const QDomElement& elem)
     setColor(elem.attribute("color"));
     setLocked(elem.attribute("locked", "0").toInt());
     setClipped(elem.attribute("clipped", "0").toInt());
+    setMask(elem.attribute("mask", "0").toInt());
     setCollapsed(elem.attribute("collapsed", "0").toInt());
 }
 

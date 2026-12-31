@@ -735,33 +735,57 @@ void Object::paintImage(QPainter& painter,int frameNumber,
         painter.setOpacity(1.0);
         painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
 
-        if (layer->type() == Layer::BITMAP && layer->clipped())
+        if (layer->isMask()) { continue; }
+
+        if (layer->type() == Layer::BITMAP)
         {
-            Layer* base = nullptr;
-            for (int i = getLayerCount() - 1, found = 0; i >= 0; --i)
+            int index = 0;
+            while (getLayer(index) != layer) { ++index; }
+
+            // The layer a clipped one is clipped to
+            int base = -1;
+            for (int i = index - 1; layer->clipped() && i >= 0; --i)
             {
-                if (getLayer(i) == layer) { found = 1; continue; }
-                if (found && getLayer(i)->type() == Layer::BITMAP && !getLayer(i)->clipped()) { base = getLayer(i); break; }
+                if (getLayer(i)->type() == Layer::BITMAP && !getLayer(i)->clipped()) { base = i; break; }
             }
-            if (base != nullptr)
+            auto masked = [this, index](int i) {
+                return i + 1 < getLayerCount() && getLayer(i + 1)->type() == Layer::BITMAP
+                    && getLayer(i + 1)->isMask() && getLayer(i + 1)->visible();
+            };
+            if (base >= 0 || masked(index))
             {
-                BitmapImage* top = static_cast<LayerBitmap*>(layer)->getLastBitmapImageAtFrame(frameNumber);
-                BitmapImage* under = static_cast<LayerBitmap*>(base)->getLastBitmapImageAtFrame(frameNumber);
-                if (top != nullptr && under != nullptr && base->visible())
+                auto bitmapOf = [this, frameNumber](int i) {
+                    BitmapImage* b = static_cast<LayerBitmap*>(getLayer(i))->getLastBitmapImageAtFrame(frameNumber);
+                    if (b != nullptr) { b->loadFile(); }
+                    return b;
+                };
+                // Draw another layer's image in the coordinates of the one being composed
+                auto compose = [&](QImage& target, QPoint origin, int i, QPainter::CompositionMode mode) {
+                    QImage other(target.size(), QImage::Format_ARGB32_Premultiplied);
+                    other.fill(Qt::transparent);
+                    BitmapImage* b = bitmapOf(i);
+                    if (b != nullptr)
+                    {
+                        QPainter p(&other);
+                        p.drawImage(b->topLeft() - origin, *b->image());
+                        if (mode == QPainter::CompositionMode_DestinationIn && masked(i))
+                        {
+                            BitmapImage* hidden = bitmapOf(i + 1);
+                            p.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                            if (hidden != nullptr) { p.drawImage(hidden->topLeft() - origin, *hidden->image()); }
+                        }
+                    }
+                    QPainter p(&target);
+                    p.setCompositionMode(mode);
+                    p.drawImage(0, 0, other);
+                };
+                BitmapImage* top = bitmapOf(index);
+                if (top != nullptr && !top->image()->isNull() && (base < 0 || getLayer(base)->visible()))
                 {
-                    top->loadFile();
-                    under->loadFile();
-                    QImage clippedImage = top->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
-                    QImage mask(clippedImage.size(), QImage::Format_ARGB32_Premultiplied);
-                    mask.fill(Qt::transparent);
-                    QPainter maskPainter(&mask);
-                    maskPainter.drawImage(under->topLeft() - top->topLeft(), *under->image());
-                    maskPainter.end();
-                    QPainter clipPainter(&clippedImage);
-                    clipPainter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-                    clipPainter.drawImage(0, 0, mask);
-                    clipPainter.end();
-                    painter.drawImage(top->topLeft(), clippedImage);
+                    QImage result = top->image()->convertToFormat(QImage::Format_ARGB32_Premultiplied);
+                    if (masked(index)) { compose(result, top->topLeft(), index + 1, QPainter::CompositionMode_DestinationOut); }
+                    if (base >= 0) { compose(result, top->topLeft(), base, QPainter::CompositionMode_DestinationIn); }
+                    painter.drawImage(top->topLeft(), result);
                 }
                 continue;
             }

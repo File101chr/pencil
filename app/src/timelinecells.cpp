@@ -46,6 +46,7 @@ GNU General Public License for more details.
 #include "preferencemanager.h"
 #include "undoredomanager.h"
 #include "timeline.h"
+#include "timelinehistory.h"
 #include "bitmapimage.h"
 #include "layerbitmap.h"
 
@@ -712,7 +713,8 @@ void TimeLineCells::paintLabel(QPainter& painter, const Layer* layer,
     {
         painter.setPen(palette.color(QPalette::Text));
     }
-    painter.drawText(QPoint(67 + indent, y + (2 * height) / 3), (layer->clipped() ? QString(QChar(0x21B3)) + " " : QString()) + layer->name());
+    painter.drawText(QPoint(67 + indent, y + (2 * height) / 3), (layer->clipped() ? QString(QChar(0x21B3)) + " " : QString())
+                     + (layer->isMask() ? QString("[M] ") : QString()) + layer->name());
 }
 
 void TimeLineCells::paintSelection(QPainter& painter, int x, int y, int width, int height) const
@@ -1545,6 +1547,7 @@ bool TimeLineCells::tweenKeys(int first, int last, bool shape)
     const QImage to = contentOf(bitmapLayer->getBitmapImageAtFrame(last), toArea);
     if (from.isNull() || to.isNull()) { return false; }
 
+    TimelineHistory::instance().begin(mEditor, { layer });
     QApplication::setOverrideCursor(Qt::WaitCursor);
     for (int frame = first + 1; frame < last; ++frame)
     {
@@ -1585,6 +1588,7 @@ bool TimeLineCells::tweenKeys(int first, int last, bool shape)
         mEditor->setModified(mEditor->layers()->currentLayerIndex(), frame);
     }
     QApplication::restoreOverrideCursor();
+    TimelineHistory::instance().commit(mEditor);
     emit mEditor->framesModified();
     mTimeLine->updateContent();
     return true;
@@ -1699,6 +1703,15 @@ void TimeLineCells::showLayerMenu(QPoint pos)
         });
         clip->setCheckable(true);
         clip->setChecked(layer->clipped());
+
+        QAction* mask = menu.addAction(tr("Use as Mask (hides layer below)"), this, [this, layer] {
+            layer->setMask(!layer->isMask());
+            emit mEditor->framesModified();
+            mEditor->getScribbleArea()->onLayerChanged();
+            mTimeLine->updateContent();
+        });
+        mask->setCheckable(true);
+        mask->setChecked(layer->isMask());
     }
     menu.addSeparator();
     menu.addAction(tr("Set Folder..."), this, [this, layer] {
@@ -1821,6 +1834,14 @@ bool TimeLineCells::moveAcrossLayers(int layerDelta, int frameDelta)
         if (move.to->keyExists(position) && !leaving) { return false; }
     }
 
+    QList<Layer*> touched;
+    for (const Move& move : moves)
+    {
+        if (!touched.contains(move.from)) { touched << move.from; }
+        if (!touched.contains(move.to)) { touched << move.to; }
+    }
+    TimelineHistory::instance().begin(mEditor, touched);
+
     for (Move& move : moves)
     {
         KeyFrame* frame = move.from->getKeyFrameAt(move.position);
@@ -1840,6 +1861,7 @@ bool TimeLineCells::moveAcrossLayers(int layerDelta, int frameDelta)
     {
         if (move.from->keyFrameCount() == 0) { move.from->addNewKeyFrameAt(1); }
     }
+    TimelineHistory::instance().commit(mEditor);
 
     if (!moves.isEmpty()) { mEditor->layers()->setCurrentLayer(object->getLayerCount() > 0 ? mCurrentLayerNumber + layerDelta : 0); }
     mEditor->layers()->notifyAnimationLengthChanged();
@@ -1858,6 +1880,7 @@ void TimeLineCells::reverseSelectedFrames()
     std::sort(positions.begin(), positions.end());
     if (positions.size() < 2) { return; }
 
+    TimelineHistory::instance().begin(mEditor, { layer });
     QList<KeyFrame*> frames;
     for (int position : positions)
     {
@@ -1875,6 +1898,7 @@ void TimeLineCells::reverseSelectedFrames()
         layer->addKeyFrame(positions[i], frames[positions.size() - 1 - i]);
         layer->setFrameSelected(positions[i], true);
     }
+    TimelineHistory::instance().commit(mEditor);
     emit mEditor->framesModified();
     mEditor->getScribbleArea()->onLayerChanged();
     mTimeLine->updateContent();

@@ -129,7 +129,7 @@ bool CanvasPainter::paintBlended(const QRect& blitRect)
     for (int i = 0; i < mObject->getLayerCount(); ++i)
     {
         Layer* layer = mObject->getLayer(i);
-        blended = blended || (layer->visible() && (layer->blendMode() != 0 || layer->clipped()));
+        blended = blended || (layer->visible() && (layer->blendMode() != 0 || layer->clipped() || layer->isMask()));
     }
     if (!blended) { return false; }
 
@@ -148,6 +148,39 @@ bool CanvasPainter::paintBlended(const QRect& blitRect)
     paintCurrentFrame(painter, blitRect, current, showAll ? mObject->getLayerCount() - 1 : current);
     resetLayerCache();
     return true;
+}
+
+Layer* CanvasPainter::maskAbove(const Layer* layer) const
+{
+    for (int i = 0; i + 1 < mObject->getLayerCount(); ++i)
+    {
+        if (mObject->getLayer(i) != layer) { continue; }
+        Layer* above = mObject->getLayer(i + 1);
+        return above->type() == Layer::BITMAP && above->isMask() && above->visible() ? above : nullptr;
+    }
+    return nullptr;
+}
+
+void CanvasPainter::eraseByMask(QPainter& painter, const Layer* mask, const QRect& blitRect)
+{
+    BitmapImage* image = static_cast<LayerBitmap*>(const_cast<Layer*>(mask))->getLastBitmapImageAtFrame(mFrameNumber);
+    if (image == nullptr) { return; }
+    image->loadFile();
+
+    QPixmap pixels(mCanvas.size());
+    pixels.setDevicePixelRatio(mCanvas.devicePixelRatioF());
+    pixels.fill(Qt::transparent);
+    QPainter maskPainter;
+    initializePainter(maskPainter, pixels, blitRect);
+    maskPainter.drawImage(image->topLeft(), *image->image());
+    maskPainter.end();
+
+    painter.save();
+    painter.setWorldMatrixEnabled(false);
+    painter.setOpacity(1.0);
+    painter.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+    painter.drawPixmap(mPointZero, pixels);
+    painter.restore();
 }
 
 // Keep only what lies over the paint of the base layer
@@ -171,6 +204,14 @@ bool CanvasPainter::paintClipMask(QPainter& painter, const Layer* layer, const Q
             QPainter maskPainter;
             initializePainter(maskPainter, mask, blitRect);
             maskPainter.drawImage(image->topLeft(), *image->image());
+            maskPainter.end();
+            // What a mask hides in the base can't be painted over either
+            if (Layer* hidden = maskAbove(base))
+            {
+                QPainter erasePainter;
+                erasePainter.begin(&mask);
+                eraseByMask(erasePainter, hidden, blitRect);
+            }
         }
         painter.save();
         painter.setWorldMatrixEnabled(false);
@@ -397,10 +438,17 @@ void CanvasPainter::paintCurrentBitmapFrame(QPainter& painter, const QRect& blit
         paintTransformedSelection(currentBitmapPainter, paintedImage, mSelection);
     }
 
-    if (layer->clipped() && layer->type() == Layer::BITMAP) { paintClipMask(currentBitmapPainter, layer, blitRect); }
+    if (layer->type() == Layer::BITMAP)
+    {
+        if (Layer* mask = maskAbove(layer)) { eraseByMask(currentBitmapPainter, mask, blitRect); }
+        if (layer->clipped()) { paintClipMask(currentBitmapPainter, layer, blitRect); }
+    }
+    // The mask itself is only seen, faintly, while you are working on it
+    if (layer->isMask()) { painter.setOpacity(layer == mObject->getLayer(mCurrentLayerIndex) ? 0.35 : 0.0); }
     painter.setCompositionMode(static_cast<QPainter::CompositionMode>(layer->blendMode()));
     painter.drawPixmap(mPointZero, mCurrentLayerPixmap);
     painter.setCompositionMode(QPainter::CompositionMode_SourceOver);
+    painter.setOpacity(1.0);
 }
 
 void CanvasPainter::paintCurrentVectorFrame(QPainter& painter, const QRect& blitRect, Layer* layer, bool isCurrentLayer)

@@ -73,6 +73,8 @@ public:
 
 private:
     QPolygonF mLasso;
+    Layer* maskAbove(const Layer* layer) const;
+    void eraseByMask(QPainter& painter, const Layer* mask, const QRect& blitRect);
     bool paintClipMask(QPainter& painter, const Layer* layer, const QRect& blitRect);
     bool paintBlended(const QRect& blitRect);
 

@@ -63,6 +63,7 @@ GNU General Public License for more details.
 #include "layerbitmap.h"
 #include "bitmapimage.h"
 #include "pencildef.h"
+#include "timelinehistory.h"
 #include "pencilsettings.h"
 #include "object.h"
 #include "editor.h"
@@ -188,6 +189,25 @@ MainWindow2::MainWindow2(QWidget* parent) :
         mEditor->tools()->setCurrentTool(SELECT);
     });
     connect(ui->menuTools->addAction(tr("Distort Selection...")), &QAction::triggered, this, &MainWindow2::distortSelection);
+
+    // Edit > undo/redo of whole-frame operations
+    auto history = [this](bool redo) {
+        TimelineHistory& h = TimelineHistory::instance();
+        if (redo ? !h.canRedo(mEditor) : !h.canUndo(mEditor)) { return; }
+        if (h.changedSince(mEditor, redo)
+            && QMessageBox::question(this, tr("Timeline Undo"),
+                                     tr("Those layers were edited afterwards, and that work would be lost. Continue?"))
+               != QMessageBox::Yes) { return; }
+        mEditor->deselectAll();
+        h.apply(mEditor, redo);
+    };
+    ui->menuEdit->addSeparator();
+    QAction* timelineUndo = ui->menuEdit->addAction(tr("Undo Timeline Change"));
+    timelineUndo->setShortcut(QKeySequence("Ctrl+Alt+Z"));
+    connect(timelineUndo, &QAction::triggered, this, [history] { history(false); });
+    QAction* timelineRedo = ui->menuEdit->addAction(tr("Redo Timeline Change"));
+    timelineRedo->setShortcut(QKeySequence("Ctrl+Alt+Y"));
+    connect(timelineRedo, &QAction::triggered, this, [history] { history(true); });
 
     // View > Interface Scale
     QMenu* scaleMenu = ui->menuView->addMenu(tr("Interface Scale"));
@@ -2050,6 +2070,7 @@ bool MainWindow2::createTween(int frames, int dx, int dy, int scalePercent, int 
         if (layer->keyExists(start + i)) { return false; } // never overwrite drawings
     }
 
+    TimelineHistory::instance().begin(mEditor, { layer });
     const QImage original = source->image()->copy();
     const QPointF center = QRectF(source->bounds()).center();
     for (int i = 1; i <= frames; ++i)
@@ -2069,6 +2090,7 @@ bool MainWindow2::createTween(int frames, int dx, int dy, int scalePercent, int 
         layer->addKeyFrame(start + i, frame);
         mEditor->setModified(mEditor->layers()->currentLayerIndex(), start + i);
     }
+    TimelineHistory::instance().commit(mEditor);
     emit mEditor->framesModified();
     emit mEditor->updateTimeLine();
     return true;
@@ -2310,6 +2332,14 @@ int MainWindow2::updateInstances(const QString& name)
     if (drawing.image()->isNull() || !drawing.image()->save(symbolFolder() + "/" + name + ".png")) { return 0; }
     const QImage symbol = *drawing.image();
 
+    QList<Layer*> touched;
+    for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
+    {
+        Layer* layer = mEditor->object()->getLayer(i);
+        if (layer->type() == Layer::BITMAP && !layer->locked()) { touched << layer; }
+    }
+    TimelineHistory::instance().begin(mEditor, touched);
+
     int count = 0;
     for (int i = 0; i < mEditor->object()->getLayerCount(); ++i)
     {
@@ -2333,6 +2363,7 @@ int MainWindow2::updateInstances(const QString& name)
             ++count;
         }
     }
+    TimelineHistory::instance().commit(mEditor);
     refreshLibrary();
     emit mEditor->framesModified();
     ui->scribbleArea->onLayerChanged();
