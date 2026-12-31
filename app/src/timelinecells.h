@@ -68,6 +68,13 @@ public:
     bool hasSelectionElsewhere(const Layer* layer) const;
     void deselectAllLayers();
     void reverseSelectedFrames();
+
+    // Dragging the right edge of an exposure block, as in Animate
+    int spanEndAt(const QPoint& pos) const;
+    void resizeSpan(int newEnd);
+    int mResizeStart = 0;   // keyframe whose block is being resized (0 = none)
+    int mResizeLayer = 0;
+    bool mResizeChanged = false;
     bool moveAcrossLayers(int layerDelta, int frameDelta);
     bool tweenKeys(int first, int last, bool shape);
 

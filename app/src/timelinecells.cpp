@@ -955,6 +955,17 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // Grabbing the edge of a block resizes it
+    if (mType == TIMELINE_CELL_TYPE::Tracks && event->button() == Qt::LeftButton
+        && event->modifiers() == Qt::NoModifier && spanEndAt(event->pos()) > 0)
+    {
+        mResizeStart = spanEndAt(event->pos());
+        mResizeLayer = layerNumber;
+        mResizeChanged = false;
+        mStartLayerNumber = -1;
+        return;
+    }
+
     // Right click opens a menu for the frame or the layer under the pointer
     if (event->button() == Qt::RightButton && layerNumber != -1 && layerNumber < mEditor->object()->getLayerCount())
     {
@@ -1142,6 +1153,19 @@ void TimeLineCells::mousePressEvent(QMouseEvent* event)
 
 void TimeLineCells::mouseMoveEvent(QMouseEvent* event)
 {
+    if (mResizeStart > 0)
+    {
+        // Snap to the cell boundary nearest to the pointer
+        resizeSpan(getFrameNumber(event->pos().x() + getFrameSize() / 2) - 1);
+        return;
+    }
+    // Show the resize cursor over a block edge
+    if (mType == TIMELINE_CELL_TYPE::Tracks && event->buttons() == Qt::NoButton)
+    {
+        if (spanEndAt(event->pos()) > 0) { setCursor(Qt::SizeHorCursor); }
+        else { unsetCursor(); }
+    }
+
     mMouseMoveX = event->pos().x();
     mFramePosMoveX = getFrameNumber(mMouseMoveX);
     mLayerPosMoveY = getLayerNumber(event->pos().y());
@@ -1210,6 +1234,13 @@ void TimeLineCells::mouseMoveEvent(QMouseEvent* event)
 
 void TimeLineCells::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (mResizeStart > 0)
+    {
+        if (mResizeChanged) { TimelineHistory::instance().commit(mEditor); }
+        mResizeStart = 0;
+        return;
+    }
+
     if (event->button() != primaryButton) return;
 
     int frameNumber = getFrameNumber(event->pos().x());
@@ -1901,5 +1932,61 @@ void TimeLineCells::reverseSelectedFrames()
     TimelineHistory::instance().commit(mEditor);
     emit mEditor->framesModified();
     mEditor->getScribbleArea()->onLayerChanged();
+    mTimeLine->updateContent();
+}
+
+// Start frame of the block whose right edge is under the pointer, or 0. Only blocks
+// followed by another keyframe have an edge to drag.
+int TimeLineCells::spanEndAt(const QPoint& pos) const
+{
+    const int layerNumber = getLayerNumber(pos.y());
+    if (layerNumber < 0 || layerNumber >= mEditor->object()->getLayerCount()) { return 0; }
+    const Layer* layer = mEditor->object()->getLayer(layerNumber);
+    if (layer->locked() || (layer->type() != Layer::BITMAP && layer->type() != Layer::VECTOR)) { return 0; }
+
+    const int frame = getFrameNumber(pos.x() - 5); // the edge zone reaches into the next cell
+    for (int end : { frame, frame + 1 })
+    {
+        if (end < 1 || std::abs(pos.x() - getFrameX(end)) > 4 || !layer->keyExists(end + 1)) { continue; }
+        KeyFrame* key = layer->getLastKeyFrameAtPosition(end);
+        if (key != nullptr) { return key->pos(); }
+    }
+    return 0;
+}
+
+// Make the block end on newEnd, pushing or pulling every later keyframe of the layer
+void TimeLineCells::resizeSpan(int newEnd)
+{
+    Layer* layer = mEditor->object()->getLayer(mResizeLayer);
+    QList<int> later;
+    layer->foreachKeyFrame([&](KeyFrame* key) { if (key->pos() > mResizeStart) { later << key->pos(); } });
+    if (later.isEmpty()) { return; }
+    std::sort(later.begin(), later.end());
+
+    const int delta = qMax(newEnd, mResizeStart) + 1 - later.first(); // at least one frame long
+    if (delta == 0) { return; }
+    if (!mResizeChanged)
+    {
+        TimelineHistory::instance().begin(mEditor, { layer });
+        mResizeChanged = true;
+        layer->deselectAll();
+    }
+
+    QList<KeyFrame*> frames;
+    for (int position : later)
+    {
+        if (layer->type() == Layer::BITMAP)
+        {
+            static_cast<BitmapImage*>(layer->getKeyFrameAt(position))->loadFile();
+        }
+        KeyFrame* frame = layer->takeKeyFrame(position);
+        frame->setFileName(""); // written again under its new position
+        frame->modification();
+        frames << frame;
+    }
+    for (int i = 0; i < later.size(); ++i) { layer->addKeyFrame(later[i] + delta, frames[i]); }
+
+    mEditor->layers()->notifyAnimationLengthChanged();
+    emit mEditor->framesModified();
     mTimeLine->updateContent();
 }
